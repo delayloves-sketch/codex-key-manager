@@ -1,0 +1,1793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex Key 管理器</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#f3f4f6;
+    --panel:#ffffff;
+    --text:#151922;
+    --muted:#67707e;
+    --faint:#98a1ae;
+    --border:#e4e7ec;
+    --border-2:#d5dae2;
+    --ink:#111827;
+    --ink-hover:#000000;
+    --teal:#0d9488;
+    --teal-dark:#0f766e;
+    --teal-soft:#e6f7f4;
+    --green:#059669;
+    --green-soft:#dcfce7;
+    --green-border:#a7f3d0;
+    --amber-soft:#fef3c7;
+    --amber:#b45309;
+    --danger:#dc2626;
+    --danger-soft:#fef2f2;
+    --danger-border:#fecaca;
+    --mono:"Cascadia Code","JetBrains Mono",Consolas,"Courier New",monospace;
+    --font:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    --shadow:0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.04);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0; min-height:100%}
+  body{font-family:var(--font); background:var(--bg); color:var(--text); font-size:14.5px; -webkit-font-smoothing:antialiased}
+  button{font-family:inherit; cursor:pointer}
+  input{font-family:inherit}
+  button:disabled{cursor:default}
+  svg{display:block; flex:0 0 auto}
+  .mono{font-family:var(--mono); font-size:13px}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:14px;
+    padding:15px 28px; background:rgba(255,255,255,.92); backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border);
+  }
+  .brand-text{min-width:0}
+  .brand-text h1{margin:0; font-size:17px; font-weight:700; letter-spacing:.2px; line-height:1.25}
+  .brand-text p{margin:2px 0 0; font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .top-spacer{flex:1}
+  .status-pill{
+    display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 12px; border-radius:99px;
+    background:#f3f4f6; border:1px solid var(--border); color:#4b5563; font-size:12.5px; font-weight:500; white-space:nowrap;
+  }
+  .status-pill .dot{width:7px; height:7px; border-radius:50%; background:#9ca3af}
+  .status-pill.ok{background:var(--teal-soft); border-color:#bfe9e2; color:var(--teal-dark)}
+  .status-pill.ok .dot{background:var(--teal)}
+  .status-pill.err{background:var(--danger-soft); border-color:var(--danger-border); color:#991b1b}
+  .status-pill.err .dot{background:var(--danger)}
+  .icon-btn{
+    width:34px; height:34px; border-radius:10px; border:1px solid var(--border); background:#fff; color:#4b5563;
+    display:inline-flex; align-items:center; justify-content:center; transition:all .15s; flex:0 0 auto;
+  }
+  .icon-btn:hover{background:#f3f4f6; color:var(--text); border-color:var(--border-2)}
+
+  /* ---------- 主区 ---------- */
+  .wrap{max-width:1100px; margin:0 auto; padding:22px 24px 40px}
+  .banner{
+    display:flex; gap:10px; align-items:flex-start; padding:12px 15px; border-radius:12px; font-size:13.5px;
+    line-height:1.65; margin-bottom:16px; border:1px solid #dbe7e5; background:#f0faf8; color:#1f4d48;
+  }
+  .banner.warn{background:#fffbeb; border-color:#fde68a; color:#854d0e}
+  .banner.error{background:var(--danger-soft); border-color:var(--danger-border); color:#991b1b}
+  .banner svg{margin-top:2px}
+  .banner b{font-weight:700}
+
+  .overview{
+    display:flex; align-items:center; gap:18px; flex-wrap:wrap;
+    background:
+      radial-gradient(600px 160px at 100% 0%, rgba(13,148,136,.10), transparent 70%),
+      var(--panel);
+    border:1px solid var(--border); border-radius:16px; padding:18px 22px; box-shadow:var(--shadow); margin-bottom:18px;
+  }
+  .ov-main{flex:1; min-width:260px}
+  .ov-label{font-size:11.5px; font-weight:700; letter-spacing:1.2px; color:var(--teal-dark); margin-bottom:6px}
+  .ov-title{font-size:19px; font-weight:700; line-height:1.35; display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .ov-id{font-family:var(--mono); font-size:12px; font-weight:500; color:var(--muted); background:#f3f4f6; border:1px solid var(--border); border-radius:6px; padding:2px 7px}
+  .ov-meta{display:flex; flex-wrap:wrap; gap:6px 22px; margin-top:9px; color:var(--muted); font-size:13px}
+  .ov-meta b{font-weight:600; color:#374151}
+  .ov-side{display:flex; gap:8px; flex-wrap:wrap}
+
+  .providers-head{display:flex; align-items:baseline; justify-content:space-between; margin:22px 2px 10px}
+  .providers-head h2{margin:0; font-size:15.5px; font-weight:700}
+  .providers-head span{font-size:12.5px; color:var(--faint)}
+
+  .provider-card{
+    background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:18px 20px 16px;
+    box-shadow:var(--shadow); margin-bottom:16px;
+  }
+  .provider-card.is-active{border-color:#bfe0da}
+  .p-head{display:flex; align-items:flex-start; justify-content:space-between; gap:18px; flex-wrap:wrap}
+  .p-title{display:flex; gap:12px; min-width:0; flex:1}
+  .p-icon{
+    width:40px; height:40px; border-radius:12px; background:var(--teal-soft); color:var(--teal-dark);
+    display:grid; place-items:center; flex:0 0 auto;
+  }
+  .p-name-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .p-name{font-size:16.5px; font-weight:700; margin:0; line-height:1.4}
+  .p-id{font-family:var(--mono); font-size:12px; color:var(--muted)}
+  .p-sub{margin-top:4px; font-size:12.5px; color:var(--muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap; word-break:break-all}
+  .p-sub .sep{color:#c7ccd4}
+  .tag{
+    display:inline-flex; align-items:center; height:21px; padding:0 8px; border-radius:6px; font-size:11.5px; font-weight:600; letter-spacing:.2px; white-space:nowrap;
+  }
+  .tag.primary{background:var(--ink); color:#fff}
+  .tag.soft{background:#f3f4f6; color:#4b5563; border:1px solid var(--border)}
+  .tag.local{background:var(--amber-soft); color:var(--amber); border:1px solid #fde68a}
+  .p-current{
+    background:#f9fafb; border:1px solid var(--border); border-radius:12px; padding:9px 13px; min-width:206px; flex:0 0 auto;
+  }
+  .p-current .pc-label{font-size:11.5px; color:var(--faint); margin-bottom:3px; letter-spacing:.3px}
+  .p-current .pc-value{font-family:var(--mono); font-size:12.5px; color:#374151; word-break:break-all}
+  .p-current .pc-value.empty{color:#9ca3af; font-family:var(--font); font-size:13px}
+  .p-mode{margin-top:12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; color:var(--muted)}
+  .mode-chip{background:#f3f4f6; border:1px solid var(--border); color:#6b7280; font-size:11.5px; font-weight:600; padding:2px 7px; border-radius:6px}
+  .p-mode code{font-family:var(--mono); font-size:12px; background:#eef2f6; color:#334155; padding:2px 7px; border-radius:6px; word-break:break-all}
+  .p-tools{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:9px}
+  .p-tools-hint{font-size:12px; color:var(--faint); line-height:1.5}
+  .pm-box{margin-top:10px; border:1px solid var(--border); background:#fafbfc; border-radius:11px; padding:10px 12px}
+  .pm-box.error{border-color:var(--danger-border); background:var(--danger-soft); color:#991b1b; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap}
+  .pm-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px}
+  .pm-label{font-size:12.5px; font-weight:700; color:#4b5563}
+  .pm-chips{display:flex; flex-wrap:wrap; gap:6px}
+  .sd-chips{margin:0 0 10px; max-height:168px; overflow:auto; padding:2px}
+  .pm-chip{
+    height:28px; padding:0 10px; border-radius:8px; border:1px solid var(--border); background:#fff;
+    font-family:var(--mono); font-size:12px; color:#374151; font-weight:500; transition:all .15s;
+  }
+  .pm-chip:hover{border-color:var(--teal); color:var(--teal-dark); background:var(--teal-soft)}
+  .pm-chip.active{background:var(--teal-soft); border-color:#9fdcd3; color:var(--teal-dark); font-weight:700}
+  .pm-tip{margin-top:8px; font-size:11.5px; color:var(--faint); line-height:1.55}
+  .pm-error{font-size:12.5px; word-break:break-word}
+
+  /* ---------- Key 列表 ---------- */
+  .key-list{margin-top:14px; display:flex; flex-direction:column; gap:8px}
+  .key-row{
+    display:flex; align-items:center; gap:12px; padding:11px 13px; border:1px solid var(--border); border-radius:12px;
+    background:#fff; transition:border-color .15s, background .15s;
+  }
+  .key-row:hover{border-color:var(--border-2)}
+  .key-row.in-use{background:#f4fbf9; border-color:var(--green-border)}
+  .k-status{width:14px; display:grid; place-items:center; flex:0 0 auto}
+  .k-status .dot{width:9px; height:9px; border-radius:50%; background:#d1d5db; box-shadow:0 0 0 3px rgba(209,213,219,.3)}
+  .k-status .dot.on{background:var(--green); box-shadow:0 0 0 3px rgba(5,150,105,.16)}
+  .k-main{flex:1; min-width:0}
+  .k-line{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .k-name{font-weight:600; font-size:14px; color:#1f2937; word-break:break-all}
+  .badge{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:99px; font-size:11px; font-weight:700; letter-spacing:.2px; white-space:nowrap}
+  .badge.inuse{background:var(--green-soft); color:#047857}
+  .badge.idle{background:#f3f4f6; color:#6b7280}
+  .k-val{font-family:var(--mono); font-size:12.5px; color:#4b5563; margin-top:3px; word-break:break-all; line-height:1.5}
+  .key-row.in-use .k-val{color:#065f46}
+  .k-note{font-size:12px; color:var(--faint); margin-top:2px; word-break:break-word}
+  .k-actions{display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; flex:0 0 auto}
+  .icon-danger{
+    width:32px; height:32px; border-radius:9px; border:1px solid transparent; background:transparent; color:#9aa1ad;
+    display:inline-flex; align-items:center; justify-content:center; transition:all .15s;
+  }
+  .icon-danger:hover{color:var(--danger); background:var(--danger-soft); border-color:var(--danger-border)}
+
+  .import-row{
+    display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+    margin-top:10px; padding:10px 13px; border:1px dashed #d7dde5; border-radius:11px; background:#fafbfc; font-size:13px; color:var(--muted);
+  }
+  .empty-keys{margin-top:14px; padding:16px; text-align:center; border:1px dashed #d7dde5; border-radius:12px; color:var(--faint); font-size:13px}
+
+  /* ---------- 按钮 ---------- */
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:6px; height:38px; padding:0 15px;
+    border-radius:10px; border:1px solid transparent; font-size:13.5px; font-weight:600; white-space:nowrap;
+    transition:all .15s; text-decoration:none;
+  }
+  .btn.sm{height:31px; padding:0 11px; font-size:12.5px; border-radius:8px; font-weight:600}
+  .btn.dark{background:var(--ink); color:#fff; box-shadow:0 3px 9px rgba(17,24,39,.16)}
+  .btn.dark:hover:not(:disabled){background:var(--ink-hover); transform:translateY(-1px)}
+  .btn.ghost{background:#fff; color:#4b5563; border-color:var(--border)}
+  .btn.ghost:hover:not(:disabled){background:#f9fafb; border-color:var(--border-2); color:var(--text)}
+  .btn.current{background:#e8f7f3; color:#0f766e; border-color:#b9e6de; cursor:default; font-weight:600}
+  .btn.warn-soft{background:#fff; color:#b45309; border-color:#fde68a}
+  .btn.warn-soft:hover:not(:disabled){background:#fffbeb; border-color:#fcd34d; color:#92400e}
+  .btn.danger-text{background:#fff; color:var(--danger); border-color:#fecaca}
+  .btn.danger-text:hover:not(:disabled){background:var(--danger-soft); border-color:#fca5a5; color:#b91c1c}
+  .mc-note.warn{color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:9px; padding:8px 10px; margin-top:10px}
+  .mc-note.warn code{font-family:var(--mono); font-size:11.5px; background:#fef3c7; padding:1px 5px; border-radius:5px}
+  .effort-opt.is-hidden{opacity:.72}
+  .effort-opt.is-hidden::after{content:"桌面端隐藏"; font-size:9.5px; color:var(--amber); background:var(--amber-soft); padding:1px 4px; border-radius:4px; margin-top:1px; line-height:1.3}
+  .btn:disabled{opacity:.65}
+
+  /* ---------- 添加表单 ---------- */
+  .add-form{
+    margin-top:14px; padding:13px 14px 12px; border-radius:12px; background:#f8f9fb; border:1px solid #edf0f4;
+  }
+  .add-title{font-size:12.5px; font-weight:700; color:#4b5563; margin-bottom:9px; letter-spacing:.3px; display:flex; align-items:center; gap:6px}
+  .add-title small{font-weight:400; color:var(--faint); font-size:12px}
+  .add-row{display:flex; gap:8px; flex-wrap:wrap}
+  .add-row + .add-row{margin-top:8px}
+  .add-row input{
+    height:38px; padding:0 12px; border-radius:10px; border:1px solid var(--border-2); background:#fff;
+    font-size:13.5px; color:var(--text); outline:none; transition:border-color .15s, box-shadow .15s; min-width:0;
+  }
+  .add-row input:focus{border-color:var(--teal); box-shadow:0 0 0 3px rgba(13,148,136,.12)}
+  .add-row input::placeholder{color:#a6adba}
+  .add-row .f-name{flex:0 1 230px}
+  .add-row .f-key{flex:1 1 260px; font-family:var(--mono); font-size:13px}
+  .add-row .f-note{flex:1 1 300px}
+  .add-row .btn{height:38px}
+
+  .foot{margin-top:22px; color:var(--faint); font-size:12.5px; line-height:1.8; text-align:center}
+  .foot code{font-family:var(--mono); font-size:11.5px; background:#e9ecf1; padding:1px 5px; border-radius:5px; color:#4b5563}
+
+  .empty-page{
+    background:#fff; border:1px solid var(--border); border-radius:16px; padding:38px 24px; text-align:center; color:var(--muted); box-shadow:var(--shadow);
+  }
+  .empty-page h2{margin:0 0 8px; font-size:17px; color:var(--text)}
+  .empty-page p{margin:0 0 16px; line-height:1.7; font-size:13.5px}
+
+  /* ---------- Codex 配置目录栏 ---------- */
+  .dir-bar{
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap; background:#fff; border:1px solid var(--border);
+    border-radius:14px; padding:11px 14px; margin-bottom:16px; box-shadow:0 1px 2px rgba(15,23,42,.03);
+  }
+  .dir-bar.missing{border-color:#fecaca; background:#fffafa}
+  .dir-icon{width:34px; height:34px; border-radius:10px; background:#f3f4f6; color:#4b5563; display:grid; place-items:center; flex:0 0 auto}
+  .dir-info{flex:1; min-width:210px}
+  .dir-top{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-bottom:2px}
+  .dir-label{font-weight:700; color:#374151; font-size:12.5px}
+  .dir-tag{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:6px; font-size:11px; font-weight:600; background:#eef2f6; color:#4b5563; white-space:nowrap}
+  .dir-tag.manual{background:var(--teal-soft); color:var(--teal-dark)}
+  .dir-tag.warn{background:var(--danger-soft); color:#b91c1c}
+  .dir-path{font-size:12.5px; color:#1f2937; word-break:break-all; line-height:1.5}
+  .dir-actions{display:flex; gap:6px; flex-wrap:wrap}
+  .dir-current{
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:#f8f9fb; border:1px solid #eef0f4;
+    border-radius:10px; padding:9px 12px; font-size:12.5px; margin-bottom:14px; word-break:break-all;
+  }
+  .dc-label{font-weight:700; color:#374151}
+  .dir-sec-title{font-size:12.5px; font-weight:700; color:#374151; margin:12px 0 7px}
+  .dir-cands{display:flex; flex-direction:column; gap:7px}
+  .dir-cand{display:flex; align-items:center; justify-content:space-between; gap:10px; border:1px solid var(--border); border-radius:10px; padding:9px 11px; background:#fff}
+  .dc-info{min-width:0}
+  .dc-path{font-size:12.5px; color:#1f2937; word-break:break-all}
+  .dc-meta{font-size:11.5px; color:var(--faint); margin-top:2px}
+  .dir-empty{font-size:12.5px; color:var(--faint); padding:6px 0}
+  .dir-manual{display:flex; gap:8px; flex-wrap:wrap}
+  .dir-manual input{
+    flex:1; min-width:200px; height:38px; padding:0 12px; border-radius:10px; border:1px solid var(--border-2);
+    font-size:12.5px; outline:none; background:#fff; font-family:var(--mono); color:var(--text);
+  }
+  .dir-manual input:focus{border-color:var(--teal); box-shadow:0 0 0 3px rgba(13,148,136,.12)}
+  .dir-note{margin-top:12px; font-size:12px; color:var(--muted); line-height:1.7}
+
+  /* ---------- 当前模型参数（按模型特性生成） ---------- */
+  .model-card{
+    background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:17px 20px 15px;
+    box-shadow:var(--shadow); margin-bottom:18px;
+  }
+  .mc-head{display:flex; align-items:flex-start; justify-content:space-between; gap:14px; flex-wrap:wrap}
+  .mc-title{display:flex; gap:12px; align-items:flex-start; min-width:0}
+  .mc-title .p-icon{background:#eef2ff; color:#4338ca}
+  .mc-title h2{margin:0; font-size:15.5px; font-weight:700; line-height:1.5; display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+  .mc-model{font-family:var(--mono); font-size:11.5px; font-weight:500; background:#f3f4f6; border:1px solid var(--border); color:#4b5563; padding:2px 7px; border-radius:6px}
+  .mc-title p{margin:3px 0 0; font-size:12.5px; color:var(--muted); line-height:1.55}
+  .mc-badges{flex:0 0 auto}
+  .mc-grid{display:grid; grid-template-columns:1.1fr 1fr 1fr; gap:14px; margin-top:15px}
+  .mc-field{min-width:0; background:#f9fafb; border:1px solid #edf0f4; border-radius:12px; padding:12px 13px 11px}
+  .mc-label{font-size:13px; font-weight:700; color:#374151; margin-bottom:8px; display:flex; align-items:baseline; gap:7px; flex-wrap:wrap}
+  .mc-label span{font-family:var(--mono); font-size:10.5px; font-weight:500; color:var(--faint); word-break:break-all}
+  .effort-opts{display:flex; gap:6px; flex-wrap:wrap}
+  .effort-opt{
+    flex:1 1 0; min-width:56px; border:1px solid var(--border-2); background:#fff; border-radius:10px;
+    padding:7px 5px 6px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:1px;
+    transition:all .15s; color:#4b5563;
+  }
+  .effort-opt b{font-size:13.5px; font-weight:700; line-height:1.35}
+  .effort-opt small{font-family:var(--mono); font-size:10.5px; color:var(--faint); line-height:1.3}
+  .effort-opt:hover{border-color:var(--teal); color:var(--teal-dark)}
+  .effort-opt.active{background:var(--teal-soft); border-color:#8dd8cd; color:var(--teal-dark); box-shadow:inset 0 0 0 1px rgba(13,148,136,.25)}
+  .effort-opt.active small{color:var(--teal-dark); opacity:.75}
+  .num-row{
+    display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--border-2);
+    border-radius:10px; padding-right:10px; transition:border-color .15s, box-shadow .15s;
+  }
+  .num-row:focus-within{border-color:var(--teal); box-shadow:0 0 0 3px rgba(13,148,136,.12)}
+  .num-row input{
+    flex:1; min-width:0; height:36px; border:none; background:transparent; padding:0 2px 0 11px;
+    font-family:var(--mono); font-size:13px; color:var(--text); outline:none;
+  }
+  .num-row input::placeholder{color:#a6adba; font-family:var(--font); font-size:12px}
+  .num-row .unit{font-size:11px; color:var(--faint); font-weight:700; letter-spacing:.3px; flex:0 0 auto}
+  .mc-chips{display:flex; gap:5px; flex-wrap:wrap; margin-top:8px}
+  .mc-chip{
+    height:25px; padding:0 8px; border-radius:7px; border:1px solid var(--border); background:#fff;
+    font-size:11.5px; color:#4b5563; font-weight:600; transition:all .15s; white-space:nowrap;
+  }
+  .mc-chip:hover{border-color:var(--teal); color:var(--teal-dark)}
+  .mc-chip.active{background:var(--teal-soft); border-color:#9fdcd3; color:var(--teal-dark)}
+  .mc-hint{font-size:12px; color:var(--muted); line-height:1.55; margin-top:8px; word-break:break-word}
+  .mc-hint.error{color:var(--danger); font-weight:600}
+  .mc-foot{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px}
+  .mc-foot .np-msg{margin:0; flex:1 1 200px; min-height:0}
+  .mc-note{margin-top:9px; font-size:12px; color:var(--faint); line-height:1.6}
+  @media (max-width:1040px){ .mc-grid{grid-template-columns:1fr} }
+
+  /* ---------- 添加提供方弹窗 ---------- */
+  .top-add{height:34px; padding:0 13px; font-size:13px; border-radius:10px}
+  .modal-backdrop{
+    position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center;
+    padding:20px; background:rgba(15,23,42,.45); backdrop-filter:blur(3px); opacity:0; transition:opacity .18s ease;
+  }
+  .modal-backdrop[hidden]{display:none}
+  .modal-backdrop.show{opacity:1}
+  .modal{
+    width:min(660px,100%); max-height:90vh; overflow-y:auto; background:#fff; border-radius:18px;
+    box-shadow:0 22px 60px rgba(15,23,42,.28); transform:translateY(8px) scale(.99); transition:transform .18s ease;
+  }
+  .modal-backdrop.show .modal{transform:none}
+  .modal-head{
+    display:flex; align-items:center; justify-content:space-between; padding:16px 20px 12px;
+    border-bottom:1px solid var(--border); position:sticky; top:0; background:#fff; z-index:2; border-radius:18px 18px 0 0;
+  }
+  .modal-head h2{margin:0; font-size:16px; font-weight:700}
+  .modal-body{padding:15px 20px 6px}
+  .preset-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px; font-size:12.5px; color:var(--muted)}
+  .preset-note{margin-left:auto; color:var(--faint); font-size:12px}
+  .preset-btn{
+    height:30px; padding:0 12px; border-radius:8px; border:1px solid var(--border); background:#fff;
+    font-size:12.5px; font-weight:600; color:#4b5563; transition:all .15s;
+  }
+  .preset-btn:hover{border-color:var(--teal); color:var(--teal-dark); background:var(--teal-soft)}
+  .preset-btn.active{background:var(--ink); border-color:var(--ink); color:#fff}
+  .fld{display:block; margin-bottom:12px}
+  .fld > .fld-label{display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; color:#374151; margin-bottom:5px}
+  .fld > .fld-label em{font-style:normal; font-weight:400; color:var(--faint); font-size:12px}
+  .fld input{
+    width:100%; height:38px; padding:0 12px; border-radius:10px; border:1px solid var(--border-2);
+    font-size:13.5px; color:var(--text); outline:none; background:#fff; transition:border-color .15s, box-shadow .15s;
+  }
+  .fld input:focus{border-color:var(--teal); box-shadow:0 0 0 3px rgba(13,148,136,.12)}
+  .fld input::placeholder{color:#a6adba}
+  .form-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+  .key-inline{display:flex; gap:6px}
+  .key-inline input{flex:1; min-width:0}
+  .key-inline button{
+    flex:0 0 auto; height:38px; padding:0 12px; border-radius:10px; border:1px solid var(--border);
+    background:#fff; color:#4b5563; font-size:12.5px; font-weight:600;
+  }
+  .key-inline button:hover{background:#f9fafb}
+  .fetch-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:-2px 0 10px}
+  .fetch-row .hint{font-size:12.5px; color:var(--muted); line-height:1.5}
+  .fetch-row .hint.ok{color:var(--teal-dark)}
+  .fetch-row .hint.error{color:var(--danger)}
+  .fetch-row .hint.tip-warn{color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:6px 9px; line-height:1.6}
+  .model-pick-row{display:flex; align-items:flex-start; gap:10px; margin:-2px 0 10px}
+  .model-pick-row[hidden]{display:none}
+  .mp-label{flex:0 0 auto; font-size:12.5px; font-weight:600; color:#374151; padding-top:5px}
+  .mp-chips{display:flex; gap:6px; flex-wrap:wrap}
+  .model-chip{
+    height:28px; padding:0 11px; border-radius:8px; border:1px solid var(--border); background:#fff;
+    color:#4b5563; font-size:12px; font-weight:600; font-family:var(--mono); transition:all .15s;
+  }
+  .model-chip:hover{border-color:var(--teal); color:var(--teal-dark); background:var(--teal-soft)}
+  .model-chip.active{background:var(--teal-soft); border-color:#9fdcd3; color:var(--teal-dark); box-shadow:inset 0 0 0 1px rgba(13,148,136,.25)}
+  .modal-hint{font-size:12.5px; color:var(--muted); line-height:1.7}
+  .modal-hint code{font-family:var(--mono); font-size:11.5px; background:#eef2f6; color:#334155; padding:1px 5px; border-radius:5px}
+  .check{display:flex; gap:8px; align-items:flex-start; margin:11px 0 4px; font-size:13px; color:#374151; line-height:1.65; cursor:pointer}
+  .check input{margin-top:3px; accent-color:var(--teal); width:15px; height:15px; flex:0 0 auto}
+  .check code{font-family:var(--mono); font-size:12px; background:#eef2f6; padding:1px 5px; border-radius:5px}
+  .np-msg{min-height:20px; font-size:13px; line-height:1.6; margin:6px 0 2px; word-break:break-word}
+  .np-msg.error{color:var(--danger)}
+  .modal-foot-bar{
+    display:flex; align-items:center; gap:8px; padding:12px 20px 15px; border-top:1px solid var(--border);
+    position:sticky; bottom:0; background:#fff; border-radius:0 0 18px 18px;
+  }
+
+  /* ---------- 提示条 ---------- */
+  .toast{
+    position:fixed; left:50%; bottom:26px; transform:translate(-50%, 14px); z-index:100;
+    max-width:min(720px, calc(100vw - 40px)); padding:11px 16px; border-radius:12px;
+    background:#111827; color:#fff; font-size:13.5px; line-height:1.65; box-shadow:0 12px 32px rgba(15,23,42,.28);
+    opacity:0; pointer-events:none; transition:opacity .18s ease, transform .18s ease;
+  }
+  .toast.show{opacity:1; transform:translate(-50%, 0)}
+  .toast.error{background:#b91c1c}
+  .toast.ok{background:#065f46}
+
+  @media (max-width:640px){
+    .form-grid{grid-template-columns:1fr; gap:0}
+    .preset-note{display:none}
+  }
+
+  @media (max-width:760px){
+    .topbar{padding:12px 14px}
+    .brand-text p{display:none}
+    .wrap{padding:16px 12px 30px}
+    .p-current{width:100%; min-width:0}
+    .k-actions{width:100%; justify-content:flex-start; padding-left:26px}
+    .key-row{flex-wrap:wrap}
+    .add-row .f-name, .add-row .f-note{flex:1 1 100%}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand-text">
+    <h1>Codex Key 管理器</h1>
+    <p>支持蚂蚁数科 MaaS 与主流第三方 API · 一键把多个提供方、多个模型与模型参数导入 Codex，也可恢复账号登录</p>
+  </div>
+  <div class="top-spacer"></div>
+  <button type="button" class="btn dark sm top-add" id="antQuickBtn" title="一键接入蚂蚁数科 MaaS">⚡ 一键接入蚂蚁数科</button>
+  <button type="button" class="btn ghost sm top-add" id="addProviderBtn" title="添加其他 API 与 Key（可多个提供方、多个模型）">＋ 其他 API / Key</button>
+  <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">读取中…</span></span>
+  <button type="button" class="icon-btn" id="refreshBtn" title="重新读取 Codex 配置">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+  </button>
+</header>
+
+<main class="wrap" id="wrap">
+  <div class="empty-page" id="loading">正在读取 Codex 配置…</div>
+</main>
+
+<div class="modal-backdrop" id="dirModal" hidden>
+  <div class="modal" style="width:min(600px,100%)" role="dialog" aria-modal="true" aria-label="Codex 配置目录">
+    <div class="modal-head">
+      <h2>Codex 配置目录</h2>
+      <button type="button" class="icon-btn" id="dirCloseBtn" title="关闭">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="dir-current" id="dirCurrent"></div>
+      <div class="dir-sec-title">自动检测到的目录</div>
+      <div class="dir-cands" id="dirCandidates"></div>
+      <div class="dir-sec-title">或者手动填写目录</div>
+      <div class="dir-manual">
+        <input id="dirPathInput" type="text" placeholder="例如 C:\Users\你的用户名\.codex 或 D:\CodexConfig" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn dark sm" id="dirUseManualBtn" style="height:38px">使用此目录</button>
+      </div>
+      <div class="dir-note">软件会记住这里的设置；之后 Key、推理强度、上下文长度等都会读写这个目录下的 <code>config.toml</code> / <code>auth.json</code> / <code>models.json</code>。<br>自动查找顺序：手动指定 → 环境变量 <code>CODEX_HOME</code> → 当前用户主目录下的 <code>.codex</code>（Windows 通常为 <code>C:\Users\&lt;用户名&gt;\.codex</code>）。</div>
+      <div class="np-msg error" id="dirMsg"></div>
+    </div>
+    <div class="modal-foot-bar">
+      <button type="button" class="btn ghost" id="dirAutoBtn">恢复自动检测</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn ghost" id="dirCancelBtn">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="defaultModal" hidden>
+  <div class="modal" style="width:min(560px,100%)" role="dialog" aria-modal="true" aria-label="切换模型">
+    <div class="modal-head">
+      <h2 id="sdTitle">设为 Codex 默认提供方</h2>
+      <button type="button" class="icon-btn" id="sdCloseBtn" title="关闭">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="dir-current" id="sdProvider"></div>
+      <label class="fld">
+        <span class="fld-label" id="sdModelLabel">默认模型编码（model）<em>可输入或从下拉里选</em></span>
+        <input id="sdModel" type="text" list="sdModelList" placeholder="例如 deepseek-flash" autocomplete="off" spellcheck="false">
+        <datalist id="sdModelList"></datalist>
+      </label>
+      <div class="fetch-row">
+        <button type="button" class="btn ghost sm" id="sdFetchBtn">拉取平台模型列表</button>
+        <span class="hint" id="sdFetchMsg">用该提供方已保存的 Key 拉取可用模型；也可以直接输入或从下拉里选</span>
+      </div>
+      <div class="pm-chips sd-chips" id="sdModelChips" hidden></div>
+      <div class="modal-hint" id="sdHint">会修改 <code>config.toml</code> 顶部的 <code>model_provider</code> 和 <code>model</code>；提供方的地址、协议和 Key 都不会变。保存后需完全退出并重新打开 Codex（或新开会话）生效。</div>
+      <div class="np-msg error" id="sdMsg"></div>
+    </div>
+    <div class="modal-foot-bar">
+      <span style="flex:1"></span>
+      <button type="button" class="btn ghost" id="sdCancelBtn">取消</button>
+      <button type="button" class="btn dark" id="sdSubmitBtn">设为默认提供方</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="addModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="添加 API 提供方">
+    <div class="modal-head">
+      <h2>添加 API 提供方（其他 API / Key 也支持）</h2>
+      <button type="button" class="icon-btn" id="addCloseBtn" title="关闭">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="preset-row">
+        <span>快捷预设</span>
+        <button type="button" class="preset-btn active" data-preset="antmaas">蚂蚁数科 MaaS</button>
+        <button type="button" class="preset-btn" data-preset="deepseek">DeepSeek</button>
+        <button type="button" class="preset-btn" data-preset="kimi">Kimi</button>
+        <button type="button" class="preset-btn" data-preset="minimax">MiniMax</button>
+        <button type="button" class="preset-btn" data-preset="zhipu">智谱 GLM</button>
+        <button type="button" class="preset-btn" data-preset="dashscope">阿里云百炼</button>
+        <button type="button" class="preset-btn" data-preset="siliconflow">硅基流动</button>
+        <button type="button" class="preset-btn" data-preset="volcengine">火山方舟（豆包）</button>
+        <button type="button" class="preset-btn" data-preset="qianfan">百度千帆</button>
+        <button type="button" class="preset-btn" data-preset="hunyuan">腾讯混元</button>
+        <button type="button" class="preset-btn" data-preset="spark">讯飞星火</button>
+        <button type="button" class="preset-btn" data-preset="stepfun">阶跃星辰</button>
+        <button type="button" class="preset-btn" data-preset="openrouter">OpenRouter</button>
+        <button type="button" class="preset-btn" data-preset="gemini">Gemini</button>
+        <button type="button" class="preset-btn" data-preset="xai">xAI Grok</button>
+        <button type="button" class="preset-btn" data-preset="groq">Groq</button>
+        <button type="button" class="preset-btn" data-preset="mistral">Mistral</button>
+        <button type="button" class="preset-btn" data-preset="together">Together</button>
+        <button type="button" class="preset-btn" data-preset="fireworks">Fireworks</button>
+        <button type="button" class="preset-btn" data-preset="ollama">本地 Ollama</button>
+        <button type="button" class="preset-btn" data-preset="lmstudio">本地 LM Studio</button>
+        <button type="button" class="preset-btn" data-preset="custom">自定义</button>
+        <span class="preset-note">Responses 协议 · 可多提供方 / 多模型</span>
+      </div>
+      <div class="form-grid">
+        <label class="fld">
+          <span class="fld-label">提供方 ID <em>英文开头，可用数字、- 或 _</em></span>
+          <input id="npId" maxlength="40" placeholder="例如 maas" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="fld">
+          <span class="fld-label">显示名称</span>
+          <input id="npName" maxlength="60" placeholder="例如 蚂蚁数科 MaaS" autocomplete="off">
+        </label>
+      </div>
+      <label class="fld">
+        <span class="fld-label">Base URL <em>一般填到 /v1</em></span>
+        <input id="npBase" placeholder="https://maas-api.antdigital.com/v1" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="form-grid">
+        <label class="fld">
+          <span class="fld-label">模型编码（Codex 的 model）</span>
+          <input id="npModel" list="npModelList" placeholder="例如 deepseek-v4-flash" autocomplete="off" spellcheck="false">
+          <datalist id="npModelList"></datalist>
+        </label>
+        <label class="fld">
+          <span class="fld-label">API Key</span>
+          <span class="key-inline">
+            <input id="npKey" type="password" placeholder="粘贴平台 API Key" autocomplete="new-password" spellcheck="false">
+            <button type="button" id="npEye">显示</button>
+          </span>
+        </label>
+      </div>
+      <div class="model-pick-row" id="npPresetRow" hidden>
+        <span class="mp-label">可选模型</span>
+        <div class="mp-chips" id="npModelChips"></div>
+      </div>
+      <div class="fetch-row">
+        <button type="button" class="btn ghost sm" id="npFetch">从平台拉取模型列表</button>
+        <span class="hint" id="npFetchMsg">填好 Base URL 和 API Key 后可自动获取可用模型，也可以手动填写</span>
+      </div>
+      <div class="modal-hint">支持任意兼容 <b>OpenAI Responses 协议</b>的第三方 API / 中转站：填 Base URL、模型和 API Key 即可写入 Codex（Key 存于提供方表的 <code>experimental_bearer_token</code>，多个提供方并存，互不覆盖）。拉取到的模型会全部写入 Codex 模型目录，一个提供方可以保留多个模型。只会 Chat Completions 的接口无法被新版 Codex 直接调用，需换成支持 Responses 的网关。</div>
+      <label class="check">
+        <input type="checkbox" id="npSetDefault" checked>
+        <span>同时把 Codex 默认提供方切换为它（会修改 <code>config.toml</code> 顶部的 <code>model_provider</code> 和 <code>model</code>；不勾选的话，新 Key 暂时不会被 Codex 调用）</span>
+      </label>
+      <div class="np-msg" id="npMsg"></div>
+    </div>
+    <div class="modal-foot-bar">
+      <button type="button" class="btn ghost" id="npCancel">取消</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn dark" id="npSubmit">添加并一键导入到 Codex</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+  'use strict';
+  const $ = (s, root) => (root || document).querySelector(s);
+  const ICONS = {
+    key: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="3.5"/><path d="M10 13l8.5-8.5M15 8l3 3M17.5 5.5l3 3"/></svg>',
+    trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',
+    info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+    sliders: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
+    folder: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>'
+  };
+
+  const ui = { data: null, toastTimer: null, busy: false, npModels: [], reconnectTimer: null, pingBusy: false, providerModels: {}, sdPid: null, sdMode: 'change-model' };
+
+  function escapeHtml(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  async function getState(){
+    const res = await fetch('/api/state', {cache:'no-store'});
+    let data = null;
+    try{ data = await res.json(); }catch(e){}
+    if(!res.ok || !data || data.error) throw new Error((data && data.error) || ('读取失败（HTTP ' + res.status + '）'));
+    return data;
+  }
+  async function postJSON(url, body){
+    const res = await fetch(url, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(body || {})
+    });
+    let data = null;
+    try{ data = await res.json(); }catch(e){}
+    if(!res.ok || !data || data.error) throw new Error((data && data.error) || ('操作失败（HTTP ' + res.status + '）'));
+    return data;
+  }
+
+  function toast(text, type){
+    const el = $('#toast');
+    el.textContent = text;
+    el.className = 'toast show' + (type ? ' ' + type : '');
+    clearTimeout(ui.toastTimer);
+    ui.toastTimer = setTimeout(() => { el.className = 'toast' + (type ? ' ' + type : ''); }, type === 'error' ? 5200 : 4200);
+  }
+
+  async function copyText(text){
+    try{
+      if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(text); return true; }
+    }catch(e){}
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    }catch(e){ return false; }
+  }
+
+  /* ============ 当前模型参数（依据 models.json 特性） ============ */
+  const EFFORT_LABELS = { none:'关闭', minimal:'极简', low:'低', medium:'中', high:'高', xhigh:'超高', max:'最高' };
+  const EFFORT_DESC = {
+    none:'关闭思考，直接回答',
+    minimal:'尽可能少的思考，响应最快',
+    low:'响应更快，推理更轻，适合简单任务',
+    medium:'速度与推理深度均衡',
+    high:'推理更深入，适合日常编码与分析',
+    xhigh:'更强的推理深度，适合复杂重构',
+    max:'最高推理深度，适合最难的问题，耗时与消耗更大'
+  };
+  const CTX_PRESETS = [32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304];
+
+  function fmtInt(n){ const v = Number(n); return isFinite(v) ? v.toLocaleString('en-US') : '—'; }
+  function fmtK(n){
+    n = Number(n);
+    if(!n) return '—';
+    if(n % 1073741824 === 0) return (n / 1073741824) + 'B';
+    if(n % 1048576 === 0) return (n / 1048576) + 'M';
+    if(n % 1024 === 0) return (n / 1024) + 'K';
+    return fmtInt(n);
+  }
+  function parseTokens(v){
+    const s = String(v == null ? '' : v).replace(/[,\s_，]/g, '');
+    if(!/^\d+$/.test(s)) return null;
+    return parseInt(s, 10);
+  }
+  function modelSettings(){ return ui.data && ui.data.modelSettings ? ui.data.modelSettings : null; }
+  function setMsMsg(text, isError){
+    const el = $('#msMsg');
+    if(!el) return;
+    el.textContent = text || '';
+    el.className = 'np-msg' + (isError ? ' error' : '');
+  }
+  function inFormContext(){
+    const raw = ($('#msContext') || {}).value || '';
+    const ms = modelSettings();
+    if(!ms || !ms.catalogFound) return { raw: raw.trim(), value: null, effective: 0 };
+    const parsed = raw.trim() ? parseTokens(raw) : null;
+    const value = raw.trim() ? parsed : ms.contextCatalog;
+    return { raw: raw.trim(), value: value, effective: value || 0 };
+  }
+  function refreshModelHints(){
+    const ms = modelSettings();
+    if(!ms || !ms.catalogFound) return;
+    const ctxE = inFormContext();
+    document.querySelectorAll('.ctx-preset').forEach(b => {
+      const v = parseTokens(b.getAttribute('data-val'));
+      b.classList.toggle('active', v != null && v === ctxE.effective);
+    });
+    const cap = ctxE.effective ? Math.floor(ctxE.effective * 0.9) : 0;
+    const autoRaw = ($('#msAutoCompact') || {}).value || '';
+    const autoVal = autoRaw.trim() ? parseTokens(autoRaw) : null;
+    const recBtn = document.querySelector('[data-act="auto-fill"][data-fill="recommend"]');
+    if(recBtn) recBtn.textContent = '推荐 ' + fmtInt(Math.floor(ctxE.effective * 0.88)) + '（88%）';
+    const hint = $('#msAutoHint');
+    if(!hint) return;
+    const maxCtx = ms.contextMax || ms.contextCatalog || 0;
+    if(ctxE.raw && (ctxE.value == null || ctxE.value <= 0)){
+      hint.textContent = '上下文长度请输入纯数字的 token 数量'; hint.className = 'mc-hint error';
+    } else if(ctxE.raw && ctxE.value != null && maxCtx && ctxE.value > maxCtx){
+      hint.textContent = '上下文长度 ' + fmtInt(ctxE.value) + ' 超过了模型上限 ' + fmtInt(maxCtx) + ' tokens'; hint.className = 'mc-hint error';
+    } else if(ctxE.raw && ctxE.value != null && ctxE.value < 4096){
+      hint.textContent = '上下文长度太小，至少需要 4,096 tokens'; hint.className = 'mc-hint error';
+    } else if(autoRaw.trim() && (autoVal == null || autoVal <= 0)){
+      hint.textContent = '自动压缩阈值请输入纯数字的 token 数量'; hint.className = 'mc-hint error';
+    } else if(autoVal != null && cap && autoVal > cap){
+      hint.textContent = '自动压缩阈值 ' + fmtInt(autoVal) + ' 超过上限 ' + fmtInt(cap) + '（当前上下文窗口的 90%）'; hint.className = 'mc-hint error';
+    } else {
+      hint.textContent = '不超过当前上下文窗口的 90%：' + fmtInt(cap) + ' tokens'; hint.className = 'mc-hint';
+    }
+  }
+  function renderModelSettings(data){
+    const ms = data && data.modelSettings;
+    if(!ms) return '';
+    if(!ms.catalogFound){
+      return '<section class="model-card" id="modelSettingsCard">' +
+        '<div class="mc-head"><div class="mc-title"><div class="p-icon">' + ICONS.sliders + '</div><div><h2>当前模型参数' + (ms.model ? ' <span class="mc-model">' + escapeHtml(ms.model) + '</span>' : '') + '</h2><p>依据 models.json 中该模型的特性生成可调参数</p></div></div></div>' +
+        '<div class="banner warn" style="margin:12px 0 0">' + ICONS.info + '<div>当前模型' + (ms.model ? '「' + escapeHtml(ms.model) + '」' : '') + '不在 models.json 模型目录中，读不到它的推理档位与上下文上限；把它加入模型目录后这里会自动出现可调参数。</div></div>' +
+      '</section>';
+    }
+    const eff = ms.currentReasoning || ms.defaultReasoning || '';
+    const supported = ms.supported || [];
+    const ctx = ms.contextCurrent || 0;
+    const catCtx = ms.contextCatalog || 0;
+    const maxCtx = ms.contextMax || catCtx;
+    const autoVal = ms.autoOverride != null ? ms.autoOverride : '';
+    const rec = Math.floor(ctx * 0.88);
+    const cap = ms.autoCap || Math.floor(ctx * 0.9);
+
+    let presetsHtml = '';
+    if(catCtx){
+      presetsHtml += '<button type="button" class="mc-chip ctx-preset' + (Number(ctx) === Number(catCtx) ? ' active' : '') + '" data-act="ctx-preset" data-val="' + catCtx + '">' + fmtK(catCtx) + '（默认）</button>';
+    }
+    CTX_PRESETS.filter(v => v <= maxCtx && v !== catCtx).forEach(v => {
+      presetsHtml += '<button type="button" class="mc-chip ctx-preset' + (Number(ctx) === v ? ' active' : '') + '" data-act="ctx-preset" data-val="' + v + '">' + fmtK(v) + '</button>';
+    });
+
+    const hiddenEff = ms.desktopHidden || [];
+    const effortsHtml = supported.map(lv => {
+      const name = lv.effort;
+      const label = EFFORT_LABELS[name] || name;
+      const isHidden = hiddenEff.indexOf(name) >= 0;
+      return '<button type="button" class="effort-opt' + (name === eff ? ' active' : '') + (isHidden ? ' is-hidden' : '') + '" data-act="effort" data-effort="' + escapeHtml(name) + '" title="' + escapeHtml(lv.description || EFFORT_DESC[name] || '') + '">' +
+        '<b>' + escapeHtml(label) + '</b><small>' + escapeHtml(name) + '</small>' +
+      '</button>';
+    }).join('');
+    const whitelistNote = hiddenEff.length
+      ? '<div class="mc-note warn" id="msWhitelistNote">Codex 桌面端界面默认会隐藏 <b>' + escapeHtml(hiddenEff.join('、')) + '</b> 档（所以强度滑块可能只显示部分档位，或回退到默认档）。点下方「导入模型参数到 Codex」会自动把这些档位写入 <code>.codex-global-state.json</code> 的 <code>enabled-reasoning-efforts</code>（桌面端实际读取的位置），重启 Codex 后滑块就能选到它们。</div>'
+      : '';
+
+    return '<section class="model-card" id="modelSettingsCard">' +
+      '<div class="mc-head">' +
+        '<div class="mc-title">' +
+          '<div class="p-icon">' + ICONS.sliders + '</div>' +
+          '<div>' +
+            '<h2>当前模型参数 <span class="mc-model">' + escapeHtml(ms.displayName || ms.model) + '</span></h2>' +
+            '<p>可选强度与上下文上限依据 models.json 中该模型的特性生成 · 保存后写入 config.toml 顶部</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="mc-badges">' + (ms.hasOverride ? '<span class="tag soft">已自定义</span>' : '<span class="tag soft">使用模型默认</span>') + '</div>' +
+      '</div>' +
+      '<div class="mc-grid">' +
+        '<div class="mc-field">' +
+          '<div class="mc-label">推理强度 <span>model_reasoning_effort</span></div>' +
+          '<div class="effort-opts">' + effortsHtml + '</div>' +
+          '<div class="mc-hint" id="msEffortDesc">' + escapeHtml(EFFORT_DESC[eff] || ('默认档：' + (eff || '—'))) + '</div>' +
+        '</div>' +
+        '<div class="mc-field">' +
+          '<div class="mc-label">上下文长度 <span>model_context_window</span></div>' +
+          '<div class="num-row"><input id="msContext" type="text" inputmode="numeric" value="' + escapeHtml(ctx || '') + '" autocomplete="off" spellcheck="false"><span class="unit">tokens</span></div>' +
+          '<div class="mc-chips">' + presetsHtml + '</div>' +
+          '<div class="mc-hint">模型上限 ' + fmtInt(maxCtx) + ' tokens（' + fmtK(maxCtx) + '）' + (ms.contextOverride != null ? ' · 已自定义，模型默认 ' + fmtInt(catCtx) : ' · 当前沿用模型默认') + '</div>' +
+        '</div>' +
+        '<div class="mc-field">' +
+          '<div class="mc-label">自动压缩阈值 <span>model_auto_compact_token_limit</span></div>' +
+          '<div class="num-row"><input id="msAutoCompact" type="text" inputmode="numeric" value="' + escapeHtml(autoVal) + '" placeholder="留空 = 由 Codex 自动决定" autocomplete="off" spellcheck="false"><span class="unit">tokens</span></div>' +
+          '<div class="mc-chips">' +
+            '<button type="button" class="mc-chip" data-act="auto-fill" data-fill="recommend">推荐 ' + fmtInt(rec) + '（88%）</button>' +
+            '<button type="button" class="mc-chip" data-act="auto-fill" data-fill="clear">留空（自动）</button>' +
+          '</div>' +
+          '<div class="mc-hint" id="msAutoHint">不超过当前上下文窗口的 90%：' + fmtInt(cap) + ' tokens</div>' +
+        '</div>' +
+      '</div>' +
+      whitelistNote +
+      '<div class="mc-foot">' +
+        '<div class="np-msg" id="msMsg"></div>' +
+        '<span style="flex:1"></span>' +
+        '<button type="button" class="btn ghost sm" data-act="ms-reset">恢复默认并导入</button>' +
+        '<button type="button" class="btn dark sm" data-act="ms-save">导入模型参数到 Codex</button>' +
+      '</div>' +
+      '<div class="mc-note">点「导入模型参数到 Codex」后，会把推理强度、上下文长度、自动压缩阈值写入 config.toml 顶部，并同步模型元数据与桌面端档位；之后请完全退出并重新打开 Codex 使其生效。上下文长度不能超过模型上限；自动压缩阈值不能超过当前上下文窗口的 90%（超出的值会被 Codex 忽略）。<br>模型元数据已与当前 Codex 的 comp_hash 对齐，旧会话不会再触发旧模型（gpt-5.6-sol 等）压缩；若极少数旧会话仍提示 403 / Failed to run pre-sampling compact，直接新建一个会话即可。</div>' +
+    '</section>';
+  }
+  async function onSaveModelSettings(reset){
+    const ms = modelSettings();
+    if(!ms || !ms.catalogFound) return;
+    let payload;
+    if(reset){
+      payload = { reasoningEffort: ms.defaultReasoning || ms.currentReasoning, contextWindow: null, autoCompactTokenLimit: null };
+    } else {
+      const active = document.querySelector('.effort-opt.active');
+      const effort = active ? active.getAttribute('data-effort') : ms.currentReasoning;
+      const ctxE = inFormContext();
+      const autoRaw = ($('#msAutoCompact') || {}).value || '';
+      const autoTrim = autoRaw.trim();
+      const autoVal = autoTrim ? parseTokens(autoTrim) : null;
+      const maxCtx = ms.contextMax || ms.contextCatalog || 0;
+      if(ctxE.raw && (ctxE.value == null || ctxE.value <= 0)){ setMsMsg('上下文长度请输入纯数字的 token 数量', true); return; }
+      if(ctxE.raw && ctxE.value != null && ctxE.value < 4096){ setMsMsg('上下文长度太小，至少需要 4,096 tokens', true); return; }
+      if(ctxE.raw && ctxE.value != null && maxCtx && ctxE.value > maxCtx){ setMsMsg('上下文长度不能超过模型上限 ' + fmtInt(maxCtx) + ' tokens', true); return; }
+      if(autoTrim && (autoVal == null || autoVal <= 0)){ setMsMsg('自动压缩阈值请输入纯数字 token 数量，或留空', true); return; }
+      const cap = Math.floor(ctxE.effective * 0.9);
+      if(autoVal != null && cap && autoVal > cap){ setMsMsg('自动压缩阈值不能超过上下文窗口的 90%（当前最多 ' + fmtInt(cap) + ' tokens）', true); return; }
+      payload = { reasoningEffort: effort, contextWindow: ctxE.raw ? ctxE.value : null, autoCompactTokenLimit: autoVal };
+    }
+    const btns = [$('[data-act="ms-save"]'), $('[data-act="ms-reset"]')].filter(Boolean);
+    btns.forEach(b => { b.disabled = true; });
+    setMsMsg('');
+    try{
+      const data = await postJSON('/api/model-settings', payload);
+      ui.data = data;
+      render();
+      toast(data.message || '模型参数已保存', 'ok');
+    }catch(err){
+      setMsMsg(err.message || '保存失败', true);
+      btns.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  /* ============ Codex 配置目录（自动检测 / 手动指定） ============ */
+  function renderDirBar(data){
+    const hasCfg = !!data.configExists;
+    const src = data.codexDirSourceLabel || data.codexDirSource || '';
+    return '<section class="dir-bar' + (hasCfg ? '' : ' missing') + '">' +
+      '<div class="dir-icon">' + ICONS.folder + '</div>' +
+      '<div class="dir-info">' +
+        '<div class="dir-top"><span class="dir-label">Codex 配置目录</span>' +
+          '<span class="dir-tag' + (data.codexDirSource === 'manual' ? ' manual' : '') + '">' + escapeHtml(src) + '</span>' +
+          (hasCfg ? '' : '<span class="dir-tag warn">未找到 config.toml</span>') +
+        '</div>' +
+        '<div class="dir-path mono">' + escapeHtml(data.codexDir || '未设置') + '</div>' +
+      '</div>' +
+      '<div class="dir-actions">' +
+        '<button type="button" class="btn ghost sm" data-act="change-codex-dir">更改目录</button>' +
+        '<button type="button" class="btn ghost sm" data-act="open-dir" data-which="codex">打开目录</button>' +
+      '</div>' +
+    '</section>';
+  }
+  function openDirModal(){
+    const data = ui.data;
+    if(!data) return;
+    $('#dirCurrent').innerHTML = '<span class="dc-label">当前使用</span><span class="mono">' + escapeHtml(data.codexDir || '未设置') + '</span><span class="dir-tag' + (data.codexDirSource === 'manual' ? ' manual' : '') + '">' + escapeHtml(data.codexDirSourceLabel || '') + '</span>';
+    const cands = data.codexDirCandidates || [];
+    $('#dirCandidates').innerHTML = cands.map(c => {
+      const isCur = c.path === data.codexDir;
+      let meta = escapeHtml(c.label) + ' · ';
+      if(!c.exists) meta += '目录不存在';
+      else if(c.hasConfig) meta += '检测到 Codex 配置';
+      else meta += '目录存在，但没发现 config.toml';
+      return '<div class="dir-cand">' +
+        '<div class="dc-info"><div class="dc-path mono">' + escapeHtml(c.path) + '</div><div class="dc-meta">' + meta + '</div></div>' +
+        (isCur
+          ? '<span class="tag soft">当前</span>'
+          : (c.exists ? '<button type="button" class="btn ghost sm" data-act="use-dir" data-path="' + escapeHtml(c.path) + '">使用</button>' : '')) +
+      '</div>';
+    }).join('') || '<div class="dir-empty">没有自动检测到候选目录，请在下方手动填写。</div>';
+    $('#dirPathInput').value = '';
+    $('#dirMsg').textContent = '';
+    ['#dirUseManualBtn', '#dirAutoBtn'].forEach(s => { const b = $(s); if(b) b.disabled = false; });
+    const m = $('#dirModal');
+    m.hidden = false;
+    requestAnimationFrame(() => m.classList.add('show'));
+  }
+  function closeDirModal(){
+    const m = $('#dirModal');
+    m.classList.remove('show');
+    m.hidden = true;
+  }
+  function setDirMsg(text){
+    const el = $('#dirMsg');
+    if(el) el.textContent = text || '';
+  }
+  async function applyCodexDir(payload){
+    setDirMsg('');
+    const btns = ['#dirUseManualBtn', '#dirAutoBtn'].map(s => $(s)).filter(Boolean);
+    btns.forEach(b => { b.disabled = true; });
+    try{
+      const data = await postJSON('/api/codex-dir', payload);
+      const changed = !ui.data || ui.data.codexDir !== data.codexDir;
+      ui.data = data;
+      if(changed){ ui.providerModels = {}; }
+      render();
+      closeDirModal();
+      toast(data.message || 'Codex 配置目录已更新', 'ok');
+    }catch(err){
+      setDirMsg(err.message || '设置失败');
+      btns.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  /* ============ 渲染 ============ */
+  function currentProvider(data){
+    return data.providers.find(p => p.isActiveProvider) || data.providers[0] || null;
+  }
+
+  function render(){
+    const data = ui.data;
+    const wrap = $('#wrap');
+    const pill = $('#statusPill');
+    const st = $('#statusText');
+
+    if(!data){
+      return;
+    }
+    // 顶栏状态
+    if(data.configError){
+      pill.className = 'status-pill err'; st.textContent = '配置解析失败';
+    } else if(data.configExists){
+      pill.className = 'status-pill ok'; st.textContent = '已连接 Codex 配置';
+    } else {
+      pill.className = 'status-pill'; st.textContent = '未找到 config.toml';
+    }
+
+    let html = renderDirBar(data);
+    if(data.configError){
+      html += '<div class="banner error">' + ICONS.info + '<div><b>config.toml 无法解析：</b>' + escapeHtml(data.configError) + '</div></div>';
+    }
+    if(data.catalogWarning){
+      html += '<div class="banner warn">' + ICONS.info + '<div>' + escapeHtml(data.catalogWarning) + '</div></div>';
+    }
+
+    const activeProv = currentProvider(data);
+    if(activeProv){
+      html += '<section class="overview">' +
+        '<div class="ov-main">' +
+          '<div class="ov-label">CODEX 当前默认提供方</div>' +
+          '<div class="ov-title">' + escapeHtml(activeProv.name) + ' <span class="ov-id">' + escapeHtml(activeProv.id) + '</span></div>' +
+          '<div class="ov-meta">' +
+            '<span>模型 <b class="mono">' + escapeHtml(data.model || '未设置') + '</b></span>' +
+            '<span>接口 <b class="mono">' + escapeHtml(activeProv.baseHost || '未设置') + '</b></span>' +
+            '<span>当前 Key <b class="mono">' + escapeHtml(activeProv.current.hasKey ? activeProv.current.hint : '未设置') + '</b></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ov-side">' +
+          '<button type="button" class="btn dark sm" data-act="import-all" data-pid="' + escapeHtml(activeProv.id) + '" title="把 Key、提供方、模型、模型参数、模型元数据与推理档位一次性导入 Codex">一键导入到 Codex</button>' +
+          '<button type="button" class="btn ghost sm" data-act="restore-account" title="移除第三方 API 提供方与模型覆盖，恢复 Codex 最初的 ChatGPT 账号登录状态">恢复账号登录</button>' +
+          '<button type="button" class="btn ghost sm" data-act="open-dir" data-which="codex">打开 .codex 目录</button>' +
+          '<button type="button" class="btn ghost sm" data-act="open-dir" data-which="backup">打开备份目录</button>' +
+        '</div>' +
+      '</section>';
+    }
+
+    if(activeProv && activeProv.isLocal){
+      html += '<div class="banner warn">' + ICONS.info + '<div>Codex 目前默认使用的是本地接口「' + escapeHtml(activeProv.name) + '」（' + escapeHtml(activeProv.baseHost) + '）。本地模型通常不需要 Key；其他云端提供方（如 DeepSeek）的 Key 只有在该提供方成为 Codex 默认提供方时才会被调用。本工具只改 Key，不会改动提供方的选择、模型和地址。</div></div>';
+    }
+
+    html += renderModelSettings(data);
+
+    html += '<div class="providers-head"><h2>提供方与 Key 列表</h2><span>共 ' + data.providers.length + ' 个提供方 · 没有你要的平台？点右上角「添加提供方」</span></div>';
+
+    if(!data.providers.length){
+      html += '<div class="empty-page"><h2>还没有找到可管理的提供方</h2><p>可以点击下面的按钮添加一个模型提供方（例如蚂蚁数科 MaaS），再回到这里管理 Key。</p><button type="button" class="btn dark" data-act="add-provider">＋ 添加 API 提供方（蚂蚁数科 / 其他）</button> <button type="button" class="btn ghost" data-act="refresh-top">重新读取</button></div>';
+    } else {
+      data.providers.forEach(p => { html += renderProvider(p, data); });
+    }
+
+    html += '<div class="foot">切换 Key 前会自动备份原配置到 <code>' + escapeHtml(data.backupDir) + '</code><br>Key 库位置：<code>' + escapeHtml(data.vaultPath) + '</code> · 如 Codex 正在运行，切换后请新开会话或重启 Codex 生效</div>';
+    wrap.innerHTML = html;
+  }
+
+  function renderProvider(p, data){
+    const pidA = escapeHtml(p.id);
+    let html = '<article class="provider-card' + (p.isActiveProvider ? ' is-active' : '') + '" data-pid="' + pidA + '">';
+
+    // 头部
+    html += '<div class="p-head">' +
+      '<div class="p-title">' +
+        '<div class="p-icon">' + ICONS.key + '</div>' +
+        '<div style="min-width:0">' +
+          '<div class="p-name-row">' +
+            '<h3 class="p-name">' + escapeHtml(p.name) + '</h3>' +
+            '<span class="p-id">' + pidA + '</span>' +
+            (p.isActiveProvider ? '<span class="tag primary">Codex 默认</span>' : '') +
+            (p.isLocal ? '<span class="tag local">本地接口</span>' : '') +
+          '</div>' +
+          '<div class="p-sub">' +
+            '<span class="mono">' + escapeHtml(p.baseUrl || '未填写地址') + '</span>' +
+            (p.wireApi ? '<span class="sep">·</span><span>协议 ' + escapeHtml(p.wireApi) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="p-current">' +
+        '<div class="pc-label">Codex 当前 Key</div>' +
+        (p.current.hasKey
+          ? '<div class="pc-value">' + escapeHtml(p.current.hint) + '</div>'
+          : '<div class="pc-value empty">未设置 Key</div>') +
+      '</div>' +
+    '</div>';
+
+    // 写入位置 + 提供方操作（获取模型列表 / 清除 Key / 设为默认 / 删除提供方）
+    html += '<div class="p-mode"><span class="mode-chip">写入位置</span><code>' + escapeHtml(p.modeLabel) + '</code></div>';
+    html += '<div class="p-tools">' +
+      '<button type="button" class="btn dark sm" data-act="import-all" data-pid="' + pidA + '" title="一键导入：Key、提供方、模型、模型参数（推理强度/上下文长度/自动压缩阈值）、模型元数据与推理档位全部写入 Codex">一键导入到 Codex</button>' +
+      '<button type="button" class="btn ghost sm" data-act="fetch-provider-models" data-pid="' + pidA + '">获取模型列表</button>' +
+      (p.isActiveProvider
+        ? '<button type="button" class="btn dark sm" data-act="change-model" data-pid="' + pidA + '">更改默认模型</button>'
+        : '<button type="button" class="btn dark sm" data-act="set-default-provider" data-pid="' + pidA + '">设为 Codex 默认</button>') +
+      (p.current.hasKey ? '<button type="button" class="btn ghost sm warn-soft" data-act="clear-provider-key" data-pid="' + pidA + '">清除当前 Key</button>' : '') +
+      (p.isVirtual ? '' : '<button type="button" class="btn ghost sm danger-text" data-act="delete-provider" data-pid="' + pidA + '"' + (p.isActiveProvider ? ' disabled title="这是 Codex 当前默认提供方，请先把其他提供方设为默认后再删除"' : ' title="删除这个提供方配置段"') + '>删除提供方</button>') +
+      '<span class="p-tools-hint">「一键导入到 Codex」会写入 Key（config.toml / auth.json）、默认提供方、模型、模型参数（推理强度 / 上下文长度 / 自动压缩阈值）、模型元数据目录与桌面端推理档位；「获取模型列表」使用已保存的 Key</span>' +
+    '</div>';
+    const pm = ui.providerModels[p.id];
+    if(pm){
+      if(pm.status === 'loading'){
+        html += '<div class="pm-box"><span class="pm-label">正在用已保存的 Key 拉取模型列表…</span></div>';
+      } else if(pm.status === 'error'){
+        html += '<div class="pm-box error"><span class="pm-label">拉取失败</span><span class="pm-error">' + escapeHtml(pm.error || '未知错误') + '</span></div>';
+      } else if(pm.status === 'ok'){
+        const curModel = (data.model || '').trim();
+        const hasCur = curModel && pm.models.indexOf(curModel) >= 0;
+        html += '<div class="pm-box">' +
+          '<div class="pm-head"><span class="pm-label">平台可用模型（' + pm.models.length + '）</span>' +
+          (hasCur ? '<span class="tag soft">当前 Codex 模型：' + escapeHtml(curModel) + '</span>' : '') +
+          '</div>' +
+          '<div class="pm-chips">' + pm.models.map(m =>
+            '<button type="button" class="pm-chip' + (p.isActiveProvider && m === curModel ? ' active' : '') + '" data-act="copy-model" data-model="' + escapeHtml(m) + '" title="点击复制模型编码">' + escapeHtml(m) + '</button>'
+          ).join('') + '</div>' +
+          '<div class="pm-tip">点击模型标签可复制编码' + (p.isActiveProvider ? '；要切换默认模型请点上方「更改默认模型」' : '；要使用这个提供方请点上方「设为 Codex 默认」') + '。这里只读取平台返回的列表，不会改动你的配置。</div>' +
+        '</div>';
+      }
+    }
+
+    // Key 列表
+    if(p.keys.length){
+      html += '<div class="key-list">';
+      p.keys.forEach(k => {
+        const kidA = escapeHtml(k.id);
+        html += '<div class="key-row' + (k.inUse ? ' in-use' : '') + '" data-kid="' + kidA + '">' +
+          '<div class="k-status"><span class="dot' + (k.inUse ? ' on' : '') + '"></span></div>' +
+          '<div class="k-main">' +
+            '<div class="k-line">' +
+              '<span class="k-name">' + escapeHtml(k.name) + '</span>' +
+              (k.inUse ? '<span class="badge inuse">生效中</span>' : '<span class="badge idle">备用</span>') +
+            '</div>' +
+            '<div class="k-val">' + escapeHtml(k.hint) + '</div>' +
+            (k.note ? '<div class="k-note">' + escapeHtml(k.note) + '</div>' : '') +
+          '</div>' +
+          '<div class="k-actions">' +
+            (k.inUse
+              ? '<button type="button" class="btn sm current" disabled>已导入 Codex</button>'
+              : '<button type="button" class="btn sm dark" data-act="import-key" data-pid="' + pidA + '" data-kid="' + kidA + '" title="用这组 Key 一键导入并配置好 Codex（含模型参数）">导入到 Codex</button>') +
+            '<button type="button" class="btn sm ghost danger-text" data-act="delete" data-pid="' + pidA + '" data-kid="' + kidA + '" title="删除这组 Key">' + ICONS.trash + '<span>删除</span></button>' +
+          '</div>' +
+        '</div>';
+      });
+      html += '</div>';
+    } else {
+      html += '<div class="empty-keys">还没有为「' + escapeHtml(p.name) + '」保存任何 Key，在下方粘贴一个即可。</div>';
+    }
+
+    // 导入当前配置里的 Key
+    if(p.current.hasKey && !p.current.inVault){
+      html += '<div class="import-row">' +
+        '<span>Codex 当前正在使用的 Key（' + escapeHtml(p.current.hint) + '）还没有存入管理列表</span>' +
+        '<button type="button" class="btn ghost sm" data-act="import" data-pid="' + pidA + '">把当前 Key 存入列表</button>' +
+      '</div>';
+    }
+
+    // 添加表单
+    html += '<form class="add-form" data-pid="' + pidA + '" autocomplete="off">' +
+      '<div class="add-title">添加新的 Key <small>写入位置：' + escapeHtml(p.modeLabel) + '</small></div>' +
+      '<div class="add-row">' +
+        '<input class="f-name" type="text" maxlength="60" placeholder="名称（可选），如：主账号 / 备用 Key" spellcheck="false">' +
+        '<input class="f-key" type="password" maxlength="500" placeholder="粘贴 API Key" autocomplete="new-password" spellcheck="false">' +
+        '<button type="button" class="btn ghost" data-act="eye" tabindex="-1">显示</button>' +
+      '</div>' +
+      '<div class="add-row">' +
+        '<input class="f-note" type="text" maxlength="200" placeholder="备注（可选），如：2026-12 新购、额度 100 元" spellcheck="false">' +
+        '<button type="button" class="btn ghost" data-act="save-only">仅保存</button>' +
+        '<button type="submit" class="btn dark">添加并一键导入 Codex</button>' +
+      '</div>' +
+    '</form>';
+
+    html += '</article>';
+    return html;
+  }
+
+  /* ============ 操作 ============ */
+  function scheduleReconnect(){
+    if(ui.reconnectTimer) return;
+    ui.reconnectTimer = setTimeout(async () => {
+      ui.reconnectTimer = null;
+      try{
+        const data = await getState();
+        ui.data = data;
+        render();
+        toast('已重新连接本地服务', 'ok');
+      }catch(e){
+        scheduleReconnect();
+      }
+    }, 2500);
+  }
+
+  async function refresh(showToast){
+    try{
+      const data = await getState();
+      if(ui.reconnectTimer){ clearTimeout(ui.reconnectTimer); ui.reconnectTimer = null; }
+      ui.data = data;
+      render();
+      if(showToast) toast('已重新读取 Codex 配置', 'ok');
+    }catch(err){
+      const raw = (err && err.message) || String(err || '');
+      const isNet = (err && err.name === 'TypeError') || /Failed to fetch|NetworkError|Load failed|ERR_CONNECTION|fetch/i.test(raw);
+      const msgText = isNet
+        ? '无法连接本地后台服务（可能已退出）。请双击「启动.bat」重新打开软件；此窗口也会自动重试连接。'
+        : raw;
+      $('#wrap').innerHTML = '<div class="empty-page"><h2>' + (isNet ? '已与后台服务断开连接' : '读取失败') + '</h2>' +
+        '<p>' + escapeHtml(msgText) + (isNet ? '<br><span style="color:var(--faint);font-size:12.5px">正在自动重试连接…</span>' : '') + '</p>' +
+        '<button type="button" class="btn dark" data-act="refresh-top">立即重试</button></div>';
+      const pill = $('#statusPill'); pill.className = 'status-pill err'; $('#statusText').textContent = isNet ? '后台服务未运行' : '连接失败';
+      scheduleReconnect();
+    }
+  }
+
+  async function applyResult(promise, fallbackError){
+    if(ui.busy) return;
+    ui.busy = true;
+    try{
+      const data = await promise;
+      ui.data = data;
+      render();
+      if(data.message) toast(data.message, 'ok');
+    }catch(err){
+      toast(err.message || fallbackError || '操作失败', 'error');
+    }finally{
+      ui.busy = false;
+    }
+  }
+
+  function readForm(form){
+    return {
+      name: (form.querySelector('.f-name') || {}).value || '',
+      key: (form.querySelector('.f-key') || {}).value || '',
+      note: (form.querySelector('.f-note') || {}).value || ''
+    };
+  }
+
+  function onAddKey(form, activate){
+    const pid = form.getAttribute('data-pid');
+    const f = readForm(form);
+    if(!f.key.trim()){
+      toast('请先粘贴 API Key', 'error');
+      const inp = form.querySelector('.f-key'); if(inp) inp.focus();
+      return;
+    }
+    applyResult(postJSON('/api/keys/add', {providerId: pid, name: f.name.trim(), key: f.key.trim(), note: f.note.trim(), activate: activate}));
+  }
+
+  function onDelete(pid, kid){
+    const p = ui.data && ui.data.providers.find(x => x.id === pid);
+    const k = p && p.keys.find(x => x.id === kid);
+    if(!k) return;
+    const msg = k.inUse
+      ? '「' + k.name + '」正在被 Codex 使用。\n\n删除后：会从管理列表移除，并清空 Codex 配置里该提供方正在使用的 Key（Codex 将暂时无法调用它，直到你添加或启用另一组 Key）。\n\n确定删除吗？'
+      : '确定把「' + k.name + '」从管理列表删除吗？\n\n只会从本工具移除这组 Key，不会改动 Codex 当前配置。';
+    if(!confirm(msg)) return;
+    applyResult(postJSON('/api/keys/delete', {providerId: pid, keyId: kid, clearInCodex: !!k.inUse}));
+  }
+
+  function onClearProviderKey(pid){
+    const p = ui.data && ui.data.providers.find(x => x.id === pid);
+    const name = p ? p.name : pid;
+    if(!confirm('确定清除 Codex 配置里「' + name + '」正在使用的 Key 吗？\n\n清除后 Codex 暂时不能调用这个提供方，直到你添加或启用一组 Key；管理列表里已保存的其他 Key 不会被删除。')) return;
+    applyResult(postJSON('/api/provider/clear-key', {providerId: pid}));
+  }
+
+  function onDeleteProvider(pid){
+    const p = ui.data && ui.data.providers.find(x => x.id === pid);
+    if(!p) return;
+    const keyCount = p.keys ? p.keys.length : 0;
+    const msg = '确定删除提供方「' + p.name + '」吗？\n\n会从 config.toml 中删除 [' + p.id + '] 提供方配置段（地址、协议、当前 Key 一并移除）' +
+      (keyCount ? '，并同时删除本工具里为它保存的 ' + keyCount + ' 组 Key' : '') +
+      '。\n\n删除前会自动备份 config.toml，其他提供方不受影响。';
+    if(!confirm(msg)) return;
+    if(ui.busy) return;
+    ui.busy = true;
+    postJSON('/api/provider/delete', {providerId: pid}).then(data => {
+      ui.data = data;
+      delete ui.providerModels[pid];
+      render();
+      toast(data.message || '提供方已删除', 'ok');
+    }).catch(err => toast(err.message || '删除失败', 'error')).finally(() => { ui.busy = false; });
+  }
+
+  /* ============ 设为 Codex 默认提供方 / 更改默认模型 ============ */
+  function modelCandidates(pid){
+    const list = [];
+    const pm = ui.providerModels[pid];
+    if(pm && pm.status === 'ok') (pm.models || []).forEach(m => { if(m && list.indexOf(m) < 0) list.push(m); });
+    ((ui.data && ui.data.catalogModels) || []).forEach(m => { if(m && list.indexOf(m) < 0) list.push(m); });
+    return list;
+  }
+  function renderSdModelOptions(pid){
+    const list = modelCandidates(pid);
+    $('#sdModelList').innerHTML = list.map(m => '<option value="' + escapeHtml(m) + '"></option>').join('');
+    const pm = ui.providerModels[pid];
+    const chips = $('#sdModelChips');
+    if(pm && pm.status === 'ok' && (pm.models || []).length){
+      const cur = ($('#sdModel').value || '').trim();
+      chips.hidden = false;
+      chips.innerHTML = pm.models.map(m =>
+        '<button type="button" class="pm-chip' + (m === cur ? ' active' : '') + '" data-sd-model="' + escapeHtml(m) + '" title="点击填入该模型">' + escapeHtml(m) + '</button>'
+      ).join('');
+    } else {
+      chips.hidden = true;
+      chips.innerHTML = '';
+    }
+  }
+  function openModelModal(pid, mode){
+    const p = ui.data && ui.data.providers.find(x => x.id === pid);
+    if(!p) return;
+    const isChange = mode === 'change-model';
+    ui.sdPid = pid;
+    ui.sdMode = isChange ? 'change-model' : 'set-default';
+    $('#sdTitle').textContent = isChange ? '更改 Codex 默认模型' : '设为 Codex 默认提供方';
+    $('#sdSubmitBtn').textContent = isChange ? '保存模型' : '设为默认提供方';
+    $('#sdModelLabel').innerHTML = isChange
+      ? '要使用的模型编码（model）<em>可输入、从下拉里选，或拉取平台列表后点击</em>'
+      : '默认模型编码（model）<em>可输入或从下拉里选</em>';
+    $('#sdHint').innerHTML = isChange
+      ? '会修改 <code>config.toml</code> 顶部的 <code>model</code>；提供方、地址、协议和 Key 都不会变。保存后需完全退出并重新打开 Codex（或新开会话）生效。'
+      : '会修改 <code>config.toml</code> 顶部的 <code>model_provider</code> 和 <code>model</code>；提供方的地址、协议和 Key 都不会变。保存后需完全退出并重新打开 Codex（或新开会话）生效。';
+    $('#sdProvider').innerHTML = '<span class="dc-label">' + (isChange ? '当前提供方' : '目标提供方') + '</span><span class="mono">' + escapeHtml(p.name) + '（' + escapeHtml(p.id) + '）</span><span class="dir-tag">' + escapeHtml(p.baseHost || '未填写地址') + '</span>';
+    const pm = ui.providerModels[pid];
+    let initial = '';
+    if(isChange){
+      initial = (ui.data.model || '').trim();
+    } else if(pm && pm.status === 'ok' && pm.models && pm.models.length){
+      initial = pm.models[0];
+    } else if(p.id === 'deepseek'){
+      initial = 'deepseek-flash';
+    }
+    if(!initial && ui.data){
+      initial = (ui.data.model || '').trim() || (ui.data.catalogModels || [])[0] || '';
+    }
+    $('#sdModel').value = initial;
+    renderSdModelOptions(pid);
+    $('#sdFetchBtn').disabled = false;
+    $('#sdFetchBtn').textContent = '拉取平台模型列表';
+    const fm = $('#sdFetchMsg');
+    fm.className = 'hint';
+    fm.textContent = (pm && pm.status === 'ok')
+      ? ('已载入平台模型列表（' + (pm.models || []).length + ' 个），点击下方模型即可填入')
+      : '用该提供方已保存的 Key 拉取可用模型；也可以直接输入或从下拉里选';
+    $('#sdMsg').textContent = '';
+    const m = $('#defaultModal');
+    m.hidden = false;
+    requestAnimationFrame(() => m.classList.add('show'));
+    setTimeout(() => { $('#sdModel').focus(); $('#sdModel').select(); }, 60);
+  }
+  function closeDefaultModal(){
+    const m = $('#defaultModal');
+    m.classList.remove('show');
+    m.hidden = true;
+  }
+  async function onSdFetch(){
+    const pid = ui.sdPid;
+    if(!pid) return;
+    const btn = $('#sdFetchBtn');
+    const msg = $('#sdFetchMsg');
+    if(btn.disabled) return;
+    btn.disabled = true; btn.textContent = '正在拉取…';
+    msg.className = 'hint'; msg.textContent = '正在用已保存的 Key 拉取平台模型列表…';
+    try{
+      const data = await postJSON('/api/provider/models', {providerId: pid});
+      const models = data.models || [];
+      ui.providerModels[pid] = { status:'ok', models: models, error:'' };
+      let cur = ($('#sdModel').value || '').trim();
+      if(!cur || (ui.sdMode === 'set-default' && models.length && models.indexOf(cur) < 0)) cur = models.length ? models[0] : cur;
+      $('#sdModel').value = cur;
+      renderSdModelOptions(pid);
+      msg.className = 'hint ok';
+      msg.textContent = '拉取到 ' + models.length + ' 个模型，点击下方模型即可填入';
+      toast('已用已保存的 Key 拉取到 ' + models.length + ' 个模型', 'ok');
+    }catch(err){
+      msg.className = 'hint error';
+      msg.textContent = (err && err.message) || '拉取模型列表失败';
+    }finally{
+      btn.disabled = false; btn.textContent = '拉取平台模型列表';
+    }
+  }
+  async function onSetDefaultSubmit(){
+    const pid = ui.sdPid;
+    if(!pid) return;
+    const model = ($('#sdModel').value || '').trim();
+    if(!model){ $('#sdMsg').textContent = '请填写或选择模型编码'; $('#sdModel').focus(); return; }
+    const isChange = ui.sdMode === 'change-model';
+    const btn = $('#sdSubmitBtn');
+    btn.disabled = true; btn.textContent = isChange ? '正在保存…' : '正在切换…'; $('#sdMsg').textContent = '';
+    try{
+      const data = await postJSON(isChange ? '/api/model' : '/api/provider/set-default', {providerId: pid, model: model});
+      ui.data = data;
+      render();
+      closeDefaultModal();
+      toast(data.message || (isChange ? '已保存模型' : '已切换默认提供方'), 'ok');
+    }catch(err){
+      $('#sdMsg').textContent = err.message || '操作失败';
+    }finally{
+      btn.disabled = false; btn.textContent = isChange ? '保存模型' : '设为默认提供方';
+    }
+  }
+
+  function onSwitch(pid, kid){
+    applyResult(postJSON('/api/keys/insert-to-codex', {providerId: pid, keyId: kid}));
+  }
+  function onInsertToCodex(pid, kid){
+    if(kid) applyResult(postJSON('/api/keys/insert-to-codex', {providerId: pid, keyId: kid}));
+    else applyResult(postJSON('/api/keys/insert-to-codex', {providerId: pid}));
+  }
+  function currentModelParamsForImport(){
+    const ms = modelSettings();
+    const out = {};
+    if(!ms || !ms.catalogFound) return out;
+    const active = document.querySelector('.effort-opt.active');
+    if(active) out.reasoningEffort = active.getAttribute('data-effort') || '';
+    const ctxRaw = (($('#msContext') || {}).value || '').trim();
+    if(ctxRaw){
+      const cv = parseTokens(ctxRaw);
+      if(cv != null) out.contextWindow = cv;
+    }
+    const autoRaw = (($('#msAutoCompact') || {}).value || '').trim();
+    if(autoRaw){
+      const av = parseTokens(autoRaw);
+      if(av != null) out.autoCompactTokenLimit = av;
+    } else {
+      out.autoCompactTokenLimit = null;
+    }
+    return out;
+  }
+  function onImportAll(pid, kid){
+    const payload = Object.assign({providerId: pid}, currentModelParamsForImport());
+    if(kid) payload.keyId = kid;
+    applyResult(postJSON('/api/import-to-codex', payload));
+  }
+  function onRestoreAccount(){
+    if(ui.busy) return;
+    if(!confirm('确定把 Codex 恢复到账号登录状态吗？\n\n• 移除工具写入的第三方 API 提供方与 Key 配置\n• 清除 model / model_provider / 推理强度 / 上下文等覆盖项与模型目录\n• 移除 auth.json 里的 OPENAI_API_KEY（保留 ChatGPT 账号登录令牌）\n• 清除桌面端推理档位设置\n\nKey 管理列表里的 Key 会保留，可随时重新一键导入。恢复后请完全退出并重新打开 Codex。')) return;
+    applyResult(postJSON('/api/restore-account', {}));
+  }
+
+  async function onFetchProviderModels(pid){
+    const cur = ui.providerModels[pid];
+    if(cur && cur.status === 'loading') return;
+    ui.providerModels[pid] = { status:'loading', models:[], error:'' };
+    render();
+    try{
+      const data = await postJSON('/api/provider/models', {providerId: pid});
+      ui.providerModels[pid] = { status:'ok', models: data.models || [], error:'' };
+      render();
+      toast('已用已保存的 Key 拉取到 ' + (data.models || []).length + ' 个模型', 'ok');
+    }catch(err){
+      const msg = (err && err.message) || '拉取模型列表失败';
+      ui.providerModels[pid] = { status:'error', models:[], error: msg };
+      render();
+      toast(msg, 'error');
+    }
+  }
+
+  function onImport(pid){
+    applyResult(postJSON('/api/keys/import-current', {providerId: pid}));
+  }
+
+  /* ============ 添加提供方弹窗 ============ */
+  const PRESETS = {
+    antmaas: {
+      idBase: 'maas',
+      name: '蚂蚁数科 MaaS',
+      base: 'https://maas-api.antdigital.com/v1',
+      model: 'deepseek-v4.1-flash-1214',
+      models: [
+        'deepseek-v4.1-flash-1214',
+        'deepseek-v4.1-flash-1017',
+        'ling-3.2-flash',
+        'ling-3.1-flash',
+        'qwen4-max',
+        'glm-5.4',
+        'kimi-k3.1-pro',
+        'minimax-m4',
+        'ling-3.2-air'
+      ]
+    },
+    deepseek: {
+      idBase: 'deepseek',
+      name: 'DeepSeek',
+      base: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
+      models: ['deepseek-flash', 'deepseek-v4-pro']
+    },
+    kimi: {
+      idBase: 'kimi',
+      name: 'Kimi（月之暗面）',
+      base: 'https://api.moonshot.cn/v1',
+      model: 'kimi-k3.1-pro',
+      models: ['kimi-k3.1-pro', 'kimi-k2.7-code']
+    },
+    minimax: {
+      idBase: 'minimax',
+      name: 'MiniMax',
+      base: 'https://api.minimax.io/v1',
+      model: 'MiniMax-M4',
+      models: ['MiniMax-M4']
+    },
+    zhipu: {
+      idBase: 'zhipu',
+      name: '智谱 GLM',
+      base: 'https://open.bigmodel.cn/api/v1',
+      model: 'glm-5.4',
+      models: ['glm-5.4', 'glm-5.2']
+    },
+    dashscope: {
+      idBase: 'dashscope',
+      name: '阿里云百炼（通义千问）',
+      base: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      model: 'qwen4-max',
+      models: ['qwen4-max', 'qwen3.6-plus'],
+      tip: '提示：Codex 固定使用 Responses 协议。如果阿里云百炼的接口/所选模型只支持 Chat Completions，Codex 直连可能报 404 或协议错误，需要改用支持 Responses 的网关；可先填好 Key 点「从平台拉取模型列表」确认可用模型。'
+    },
+    siliconflow: {
+      idBase: 'siliconflow',
+      name: '硅基流动 SiliconFlow',
+      base: 'https://api.siliconflow.cn/v1',
+      model: '',
+      models: [],
+      tip: '提示：填好 API Key 后点「从平台拉取模型列表」获取可用模型。若平台或所选模型不支持 Responses 协议，Codex 直连可能失败，需要网关转换。'
+    },
+    volcengine: {
+      idBase: 'doubao', name: '火山方舟（豆包）', base: 'https://ark.cn-beijing.volces.com/api/v3', model: '', models: [],
+      tip: '提示：填好 API Key 后点「从平台拉取模型列表」；模型也可填方舟控制台的模型 ID 或推理接入点 ID。接口需支持 Responses 协议（/responses）。'
+    },
+    qianfan: {
+      idBase: 'qianfan', name: '百度智能云千帆', base: 'https://qianfan.baidubce.com/v2', model: '', models: [],
+      tip: '提示：填好 API Key 后点「从平台拉取模型列表」获取模型 ID；若平台 /models 不可用请按千帆控制台手动填写模型编码。接口需支持 Responses 协议。'
+    },
+    hunyuan: {
+      idBase: 'hunyuan', name: '腾讯混元', base: 'https://api.hunyuan.cloud.tencent.com/v1', model: '', models: [],
+      tip: '提示：填好 API Key 后点「从平台拉取模型列表」获取可用模型；接口需支持 Responses 协议。'
+    },
+    spark: {
+      idBase: 'spark', name: '讯飞星火', base: 'https://spark-api-open.xf-yun.com/v1', model: '', models: [],
+      tip: '提示：讯飞星火 OpenAI 兼容接口若只支持 Chat Completions，Codex 直连会失败，需要支持 Responses 的网关/中转；可先拉取模型列表确认。'
+    },
+    stepfun: {
+      idBase: 'stepfun', name: '阶跃星辰 StepFun', base: 'https://api.stepfun.com/v1', model: '', models: [],
+      tip: '提示：填好 API Key 后点「从平台拉取模型列表」获取模型；接口需支持 Responses 协议。'
+    },
+    openrouter: {
+      idBase: 'openrouter', name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: '', models: [],
+      tip: '提示：OpenRouter 的模型 ID 形如 openai/gpt-5.5、deepseek/deepseek-chat，点「从平台拉取模型列表」会自动带出；请选支持 Responses 协议的模型。'
+    },
+    gemini: {
+      idBase: 'gemini', name: 'Google Gemini（OpenAI 兼容）', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '', models: [],
+      tip: '提示：这是 Gemini 的 OpenAI 兼容入口，可填 Google AI Studio 的 API Key 后拉取模型列表；需确认所用模型/入口支持 Responses 协议。'
+    },
+    xai: {
+      idBase: 'xai', name: 'xAI Grok', base: 'https://api.x.ai/v1', model: '', models: [],
+      tip: '提示：填好 xAI API Key 后拉取模型列表，选择支持 Responses 协议的 Grok 模型。'
+    },
+    groq: {
+      idBase: 'groq', name: 'Groq', base: 'https://api.groq.com/openai/v1', model: '', models: [],
+      tip: '提示：填好 Groq API Key 后拉取模型列表；若所选模型只支持 Chat Completions，需改用支持 Responses 的模型或网关。'
+    },
+    mistral: {
+      idBase: 'mistral', name: 'Mistral', base: 'https://api.mistral.ai/v1', model: '', models: [],
+      tip: '提示：填好 Mistral API Key 后点「从平台拉取模型列表」；接口需支持 Responses 协议。'
+    },
+    together: {
+      idBase: 'together', name: 'Together AI', base: 'https://api.together.xyz/v1', model: '', models: [],
+      tip: '提示：填好 API Key 后拉取模型列表；Together 的模型 ID 形如 deepseek-ai/DeepSeek-V3，请选支持 Responses 的接入方式。'
+    },
+    fireworks: {
+      idBase: 'fireworks', name: 'Fireworks AI', base: 'https://api.fireworks.ai/inference/v1', model: '', models: [],
+      tip: '提示：填好 API Key 后拉取模型列表，模型 ID 形如 accounts/fireworks/models/...；接口需支持 Responses 协议。'
+    },
+    ollama: {
+      idBase: 'local-ollama', name: '本地 Ollama', base: 'http://127.0.0.1:11434/v1', model: '', models: [],
+      tip: '提示：本地 Ollama 通常不校验 Key，这里随便填一个占位 Key（如 sk-local）即可；模型填本地已 pull 的模型名，或点「从平台拉取模型列表」。'
+    },
+    lmstudio: {
+      idBase: 'local-lmstudio', name: '本地 LM Studio', base: 'http://127.0.0.1:1234/v1', model: '', models: [],
+      tip: '提示：本地 LM Studio 通常不校验 Key，填 sk-local 占位即可；模型名可在 LM Studio 里查看，或点「从平台拉取模型列表」。'
+    }
+  };
+
+  function uniqueProviderId(base){
+    const ids = new Set((ui.data ? ui.data.providers : []).map(p => p.id));
+    let id = base, i = 2;
+    while(ids.has(id)){ id = base + '-' + i; i++; }
+    return id;
+  }
+  function setNpMsg(text, isError){
+    const el = $('#npMsg');
+    el.textContent = text || '';
+    el.className = 'np-msg' + (isError ? ' error' : '');
+  }
+  function setModelOptions(models){
+    ui.npModels = Array.isArray(models) ? models.slice() : [];
+    const row = $('#npPresetRow');
+    const box = $('#npModelChips');
+    if(!ui.npModels.length){
+      row.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    row.hidden = false;
+    const cur = $('#npModel').value.trim();
+    box.innerHTML = ui.npModels.map(m =>
+      '<button type="button" class="model-chip' + (m === cur ? ' active' : '') + '" data-model="' + escapeHtml(m) + '">' + escapeHtml(m) + '</button>'
+    ).join('');
+  }
+  function refreshModelChipState(){
+    const cur = $('#npModel').value.trim();
+    document.querySelectorAll('#npModelChips .model-chip').forEach(b => b.classList.toggle('active', b.getAttribute('data-model') === cur));
+  }
+  function fillPreset(name){
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-preset') === name));
+    const p = PRESETS[name];
+    if(p){
+      $('#npId').value = uniqueProviderId(p.idBase);
+      $('#npName').value = p.name;
+      $('#npBase').value = p.base;
+      $('#npModel').value = p.model || '';
+      setModelOptions(p.models || []);
+      $('#npSetDefault').checked = true;
+    } else {
+      $('#npId').value = '';
+      $('#npName').value = '';
+      $('#npBase').value = '';
+      $('#npModel').value = '';
+      setModelOptions([]);
+      $('#npSetDefault').checked = false;
+    }
+    $('#npFetchMsg').textContent = (p && p.tip) ? p.tip : '填好 Base URL 和 API Key 后可自动获取可用模型，也可以手动填写';
+    $('#npFetchMsg').className = 'hint' + (p && p.tip ? ' tip-warn' : '');
+    setNpMsg('');
+  }
+  function openAddModal(preset){
+    const modal = $('#addModal');
+    modal.hidden = false;
+    requestAnimationFrame(() => modal.classList.add('show'));
+    $('#npKey').value = '';
+    $('#npKey').type = 'password';
+    $('#npEye').textContent = '显示';
+    fillPreset(preset || 'custom');
+    setTimeout(() => { (preset === 'custom' ? $('#npId') : $('#npKey')).focus(); }, 60);
+  }
+  function closeAddModal(){
+    const modal = $('#addModal');
+    modal.classList.remove('show');
+    modal.hidden = true;
+  }
+  async function onNpFetch(){
+    const base = $('#npBase').value.trim();
+    const key = $('#npKey').value.trim();
+    const msg = $('#npFetchMsg');
+    if(!base || !key){ msg.textContent = '请先填写 Base URL 和 API Key，再拉取模型'; msg.className = 'hint error'; return; }
+    const btn = $('#npFetch');
+    btn.disabled = true; btn.textContent = '拉取中…';
+    msg.textContent = '正在从平台拉取模型列表…'; msg.className = 'hint';
+    try{
+      const data = await postJSON('/api/provider/models', {baseUrl: base, apiKey: key});
+      const models = data.models || [];
+      $('#npModelList').innerHTML = models.map(m => '<option value="' + escapeHtml(m) + '"></option>').join('');
+      const cur = $('#npModel').value.trim();
+      if(models.length && (!cur || models.indexOf(cur) < 0)) $('#npModel').value = models[0];
+      setModelOptions(models);
+      msg.textContent = '拉取到 ' + models.length + ' 个模型（已选出第一个，也可以点上方「可选模型」标签切换）';
+      msg.className = 'hint ok';
+    }catch(err){
+      msg.textContent = err.message || '拉取失败，请手动填写模型编码';
+      msg.className = 'hint error';
+    }finally{
+      btn.disabled = false; btn.textContent = '从平台拉取模型列表';
+    }
+  }
+  async function onNpSubmit(){
+    const id = $('#npId').value.trim();
+    const name = $('#npName').value.trim();
+    const baseUrl = $('#npBase').value.trim();
+    const model = $('#npModel').value.trim();
+    const apiKey = $('#npKey').value.trim();
+    const setDefault = $('#npSetDefault').checked;
+    if(!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id)){ setNpMsg('提供方 ID 需以英文字母开头，只能包含英文、数字、- 和 _（最长 40 个字符）', true); $('#npId').focus(); return; }
+    if(!name){ setNpMsg('请填写提供方显示名称', true); $('#npName').focus(); return; }
+    if(!/^https?:\/\//i.test(baseUrl)){ setNpMsg('Base URL 需以 http:// 或 https:// 开头', true); $('#npBase').focus(); return; }
+    if(!model){ setNpMsg('请填写模型编码（可点「从平台拉取模型列表」自动获取）', true); $('#npModel').focus(); return; }
+    if(!apiKey){ setNpMsg('请粘贴 API Key（新提供方至少需要一组 Key 才能保存）', true); $('#npKey').focus(); return; }
+    const btn = $('#npSubmit');
+    btn.disabled = true; btn.textContent = '正在导入…';
+    setNpMsg('');
+    try{
+      const data = await postJSON('/api/providers/add', {id: id, name: name, baseUrl: baseUrl, model: model, apiKey: apiKey, setDefault: setDefault, models: ui.npModels || []});
+      ui.data = data;
+      render();
+      closeAddModal();
+      toast(data.message || '提供方已添加', 'ok');
+    }catch(err){
+      setNpMsg(err.message || '创建失败', true);
+    }finally{
+      btn.disabled = false; btn.textContent = '添加并一键导入到 Codex';
+    }
+  }
+
+  /* ============ 事件绑定 ============ */
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if(!btn) return;
+    const act = btn.getAttribute('data-act');
+    const pid = btn.getAttribute('data-pid') || '';
+    const kid = btn.getAttribute('data-kid') || '';
+    if(act === 'change-codex-dir'){ openDirModal(); return; }
+    if(act === 'use-dir'){
+      const p = btn.getAttribute('data-path') || '';
+      if(p) applyCodexDir({path: p});
+      return;
+    }
+    if(act === 'refresh-top'){ refresh(true); return; }
+    if(act === 'add-provider'){ openAddModal('custom'); return; }
+    if(act === 'effort'){
+      const box = btn.closest('.effort-opts');
+      if(box) box.querySelectorAll('.effort-opt').forEach(b => b.classList.toggle('active', b === btn));
+      const desc = $('#msEffortDesc');
+      const effName = btn.getAttribute('data-effort') || '';
+      if(desc) desc.textContent = EFFORT_DESC[effName] || ('档位：' + effName);
+      setMsMsg('');
+      return;
+    }
+    if(act === 'ctx-preset'){
+      const inp = $('#msContext');
+      if(inp){ inp.value = btn.getAttribute('data-val') || ''; refreshModelHints(); }
+      setMsMsg('');
+      return;
+    }
+    if(act === 'auto-fill'){
+      const ms = modelSettings();
+      const inp = $('#msAutoCompact');
+      if(inp && ms){
+        const ctxE = inFormContext();
+        if(btn.getAttribute('data-fill') === 'recommend'){
+          inp.value = ctxE.effective ? String(Math.floor(ctxE.effective * 0.88)) : '';
+        } else {
+          inp.value = '';
+        }
+        refreshModelHints();
+      }
+      setMsMsg('');
+      return;
+    }
+    if(act === 'ms-save'){ onSaveModelSettings(false); return; }
+    if(act === 'ms-reset'){ onSaveModelSettings(true); return; }
+    if(act === 'open-dir'){
+      postJSON('/api/open-dir', {which: btn.getAttribute('data-which') || 'codex'}).catch(err => toast(err.message || '打开目录失败', 'error'));
+      return;
+    }
+    if(act === 'switch'){ onSwitch(pid, kid); return; }
+    if(act === 'insert-codex'){ onInsertToCodex(pid, kid); return; }
+    if(act === 'import-all'){ onImportAll(pid); return; }
+    if(act === 'import-key'){ onImportAll(pid, kid); return; }
+    if(act === 'restore-account'){ onRestoreAccount(); return; }
+    if(act === 'clear-provider-key'){ onClearProviderKey(pid); return; }
+    if(act === 'set-default-provider'){ openModelModal(pid, 'set-default'); return; }
+    if(act === 'change-model'){ openModelModal(pid, 'change-model'); return; }
+    if(act === 'delete-provider'){ onDeleteProvider(pid); return; }
+    if(act === 'fetch-provider-models'){ onFetchProviderModels(pid); return; }
+    if(act === 'copy-model'){
+      const m = btn.getAttribute('data-model') || '';
+      copyText(m).then(ok => toast(ok ? '已复制模型编码：' + m : '复制失败，请手动选择复制', ok ? 'ok' : 'error'));
+      return;
+    }
+    if(act === 'delete'){ onDelete(pid, kid); return; }
+    if(act === 'import'){ onImport(pid); return; }
+    if(act === 'eye'){
+      const form = btn.closest('form');
+      const inp = form && form.querySelector('.f-key');
+      if(inp){ inp.type = inp.type === 'password' ? 'text' : 'password'; btn.textContent = inp.type === 'password' ? '显示' : '隐藏'; }
+      return;
+    }
+    if(act === 'save-only'){
+      const form = btn.closest('form');
+      if(form) onAddKey(form, false);
+      return;
+    }
+  });
+
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('form.add-form');
+    if(!form) return;
+    e.preventDefault();
+    onAddKey(form, true);
+  });
+
+  document.addEventListener('input', (e) => {
+    if(e.target && (e.target.id === 'msContext' || e.target.id === 'msAutoCompact')){
+      refreshModelHints();
+      setMsMsg('');
+    }
+  });
+
+  $('#refreshBtn').addEventListener('click', () => refresh(true));
+
+  // 设为默认提供方 / 更改默认模型弹窗
+  $('#sdCloseBtn').addEventListener('click', closeDefaultModal);
+  $('#sdCancelBtn').addEventListener('click', closeDefaultModal);
+  $('#sdSubmitBtn').addEventListener('click', onSetDefaultSubmit);
+  $('#sdFetchBtn').addEventListener('click', onSdFetch);
+  $('#sdModelChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-sd-model]');
+    if(!chip) return;
+    $('#sdModel').value = chip.getAttribute('data-sd-model') || '';
+    renderSdModelOptions(ui.sdPid);
+    $('#sdMsg').textContent = '';
+  });
+  $('#sdModel').addEventListener('input', () => { if(ui.sdPid) renderSdModelOptions(ui.sdPid); });
+  $('#defaultModal').addEventListener('mousedown', (e) => { if(e.target === $('#defaultModal')) closeDefaultModal(); });
+  $('#sdModel').addEventListener('keydown', (e) => {
+    if(e.key === 'Enter'){ e.preventDefault(); onSetDefaultSubmit(); }
+  });
+
+  // 添加提供方弹窗
+  $('#addProviderBtn').addEventListener('click', () => openAddModal('custom'));
+  const antQuickBtn = $('#antQuickBtn');
+  if(antQuickBtn) antQuickBtn.addEventListener('click', () => openAddModal('antmaas'));
+  $('#addCloseBtn').addEventListener('click', closeAddModal);
+  $('#npCancel').addEventListener('click', closeAddModal);
+  $('#addModal').addEventListener('mousedown', (e) => { if(e.target === $('#addModal')) closeAddModal(); });
+
+  // Codex 配置目录弹窗
+  $('#dirCloseBtn').addEventListener('click', closeDirModal);
+  $('#dirCancelBtn').addEventListener('click', closeDirModal);
+  $('#dirModal').addEventListener('mousedown', (e) => { if(e.target === $('#dirModal')) closeDirModal(); });
+  $('#dirAutoBtn').addEventListener('click', () => applyCodexDir({auto: true}));
+  $('#dirUseManualBtn').addEventListener('click', () => {
+    const p = ($('#dirPathInput').value || '').trim();
+    if(!p){ setDirMsg('请先填写 Codex 配置目录的完整路径'); $('#dirPathInput').focus(); return; }
+    applyCodexDir({path: p});
+  });
+  $('#dirPathInput').addEventListener('keydown', (e) => {
+    if(e.key === 'Enter'){ e.preventDefault(); $('#dirUseManualBtn').click(); }
+  });
+  $('#npSubmit').addEventListener('click', onNpSubmit);
+  $('#npFetch').addEventListener('click', onNpFetch);
+  $('#npEye').addEventListener('click', () => {
+    const k = $('#npKey');
+    k.type = k.type === 'password' ? 'text' : 'password';
+    $('#npEye').textContent = k.type === 'password' ? '显示' : '隐藏';
+  });
+  document.querySelectorAll('.preset-btn').forEach(b => b.addEventListener('click', () => {
+    const keptKey = $('#npKey').value;
+    fillPreset(b.getAttribute('data-preset'));
+    $('#npKey').value = keptKey;
+  }));
+  $('#npModel').addEventListener('input', refreshModelChipState);
+  $('#npModelChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.model-chip');
+    if(!chip) return;
+    $('#npModel').value = chip.getAttribute('data-model') || '';
+    refreshModelChipState();
+  });
+  document.addEventListener('keydown', (e) => {
+    if(e.key !== 'Escape') return;
+    if(!$('#addModal').hidden) closeAddModal();
+    if(!$('#dirModal').hidden) closeDirModal();
+    if(!$('#defaultModal').hidden) closeDefaultModal();
+  });
+
+  // 定期确认后台服务仍在；若断开则自动进入重连状态，后台恢复后页面自动还原
+  setInterval(async () => {
+    if(ui.pingBusy || !ui.data || ui.reconnectTimer) return;
+    ui.pingBusy = true;
+    try{
+      const res = await fetch('/api/state', {cache:'no-store'});
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+    }catch(e){
+      ui.pingBusy = false;
+      refresh(false);
+      return;
+    }
+    ui.pingBusy = false;
+  }, 5000);
+
+  refresh(false);
+})();
+</script>
+</body>
+</html>

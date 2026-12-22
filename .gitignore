@@ -1,0 +1,32 @@
+# Local secrets and runtime data - NEVER commit
+vault.json
+settings.json
+auth.json
+config.toml
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+backups/
+app.log
+*.log
+window-profile/
+window-profile-v2/
+models-catalog.json
+
+# Local test output
+testrun*/
+testrun_generic*/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build output and binaries
+build/
+dist/
+*.exe
