@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = "CodexKeyManager"
-VERSION = "2.5"
+VERSION = "2.5.1"
 PUBLIC_DATA_APP_NAME = "CodexKeyManager-Public"
 
 SECTION_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
@@ -879,6 +879,18 @@ def make_custom_entry(slug, display_name, ctx, max_ctx, levels, default_level, d
     if tpl is None and load_bundled_models():
         tpl = load_bundled_models()[0]
     e = copy.deepcopy(tpl) if isinstance(tpl, dict) else {}
+ # 公开版 bundled_models.json 为空占位文件时，补齐 Codex 严格反序列化所需的必填字段，
+ # 避免启动报 missing field `shell_type` 等校验错误；若用户自备模板则优先保留模板值。
+    for k, v in (
+        ("base_instructions", "You are a coding assistant."),
+        ("shell_type", "shell_command"),
+        ("support_verbosity", False),
+        ("supports_reasoning_summaries", False),
+        ("supports_parallel_tool_calls", False),
+        ("truncation_policy", {"mode": "bytes", "limit": 10000}),
+        ("experimental_supported_tools", []),
+    ):
+    e.setdefault(k, copy.deepcopy(v))
     e.update({
         "slug": slug,
         "display_name": display_name or slug,
