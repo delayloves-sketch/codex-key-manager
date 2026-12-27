@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = "CodexKeyManager"
-VERSION = "2.4"
+VERSION = "2.5"
 PUBLIC_DATA_APP_NAME = "CodexKeyManager-Public"
 
 SECTION_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
@@ -225,17 +225,41 @@ def codex_dir_candidates():
 def read_text_keep(p):
     try:
         with open(p, "r", encoding="utf-8", newline="") as f:
-            return f.read()
+            text = f.read()
+        if text.startswith("\ufeff"):
+            text = text[1:]
+        return text
     except FileNotFoundError:
         return ""
 
 
+def _validate_toml_text(text):
+    if "\x00" in text:
+        return False, None, "包含 NUL (0x00) 空字节"
+    if not text.strip():
+        return True, {}, None
+    try:
+        data = tomllib.loads(text)
+    except Exception as exc:
+        return False, None, str(exc)
+    if not isinstance(data, dict):
+        return False, None, "config.toml 内容不是有效的表结构"
+    return True, data, None
+
+
 def atomic_write(path, text):
+    if "\x00" in text:
+        raise RuntimeError("拒绝写入包含 NUL (0x00) 空字节的内容")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".tmp{os.getpid()}")
     with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
     # Windows 下目标文件可能被杀毒/索引/其他进程短暂占用，os.replace 偶发 WinError 5，重试一下
     last_exc = None
     for attempt in range(8):
@@ -259,10 +283,19 @@ def backup_file(path, label):
     bdir = backup_dir()
     bdir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest = bdir / f"{label}-{stamp}.bak"
+    is_corrupt_cfg = False
+    if label == "config.toml":
+        try:
+            raw = read_text_keep(path)
+            ok, _, _ = _validate_toml_text(raw)
+            is_corrupt_cfg = not ok
+        except Exception:
+            is_corrupt_cfg = True
+    suffix = ".corrupt.bak" if is_corrupt_cfg else ".bak"
+    dest = bdir / f"{label}-{stamp}{suffix}"
     i = 1
     while dest.exists():
-        dest = bdir / f"{label}-{stamp}-{i}.bak"
+        dest = bdir / f"{label}-{stamp}-{i}{suffix}"
         i += 1
     try:
         shutil.copy2(path, dest)
@@ -270,9 +303,16 @@ def backup_file(path, label):
         log(f"backup failed: {exc}")
         return None
     try:
-        olds = sorted([x for x in bdir.iterdir() if x.is_file() and x.name.startswith(label + "-") and x.suffix == ".bak"],
-                      key=lambda x: x.stat().st_mtime, reverse=True)
-        for old in olds[60:]:
+        olds = sorted(
+            [x for x in bdir.iterdir()
+             if x.is_file() and x.name.startswith(label + "-")
+             and x.name.endswith(suffix)
+             and (is_corrupt_cfg or not x.name.endswith(".corrupt.bak"))],
+            key=lambda x: x.stat().st_mtime,
+            reverse=True,
+        )
+        limit = 20 if is_corrupt_cfg else 60
+        for old in olds[limit:]:
             try:
                 old.unlink()
             except Exception:
@@ -280,6 +320,33 @@ def backup_file(path, label):
     except Exception:
         pass
     return dest
+
+
+def find_latest_valid_config_backup():
+    bdir = backup_dir()
+    if not bdir.is_dir():
+        return None
+    cands = sorted(
+        [x for x in bdir.iterdir()
+         if x.is_file() and x.name.startswith("config.toml-")
+         and x.name.endswith(".bak") and not x.name.endswith(".corrupt.bak")],
+        key=lambda x: x.stat().st_mtime,
+        reverse=True,
+    )
+    fallback_empty = None
+    for cand in cands:
+        try:
+            raw = read_text_keep(cand)
+        except Exception:
+            continue
+        ok, _, _ = _validate_toml_text(raw)
+        if not ok:
+            continue
+        if raw.strip():
+            return cand
+        if fallback_empty is None:
+            fallback_empty = cand
+    return fallback_empty
 
 
 def mask_key(key):
@@ -416,12 +483,139 @@ def _join(lines, nl, trailing):
     return out
 
 
+def _parse_section_header(line):
+    """解析 TOML 表头（支持 [a.b]、[[a.b]] 以及带引号/中括号的路径键名）。"""
+    s = line.strip()
+    if not s or not s.startswith("["):
+        return None
+    is_array = s.startswith("[[")
+    idx = 2 if is_array else 1
+    in_quote = None
+    escaped = False
+    n = len(s)
+    close_pos = -1
+    while idx < n:
+        ch = s[idx]
+        if in_quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\" and in_quote == '"':
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            idx += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            idx += 1
+            continue
+        if is_array:
+            if ch == "]" and idx + 1 < n and s[idx + 1] == "]":
+                close_pos = idx
+                rest = s[idx + 2:].strip()
+                if rest and not rest.startswith("#"):
+                    return None
+                break
+        else:
+            if ch == "]":
+                close_pos = idx
+                rest = s[idx + 1:].strip()
+                if rest and not rest.startswith("#"):
+                    return None
+                break
+        idx += 1
+    if close_pos < 0:
+        return None
+    inner = s[2 if is_array else 1:close_pos].strip()
+    return inner if inner else None
+
+
+def _iter_line_headers(lines):
+    """逐行产出 (line_index, header_inner_or_None)，跳过多行字符串内部。"""
+    ml_delim = None
+    for i, line in enumerate(lines):
+        if ml_delim is None:
+            header = _parse_section_header(line)
+            yield i, header
+            if header is not None:
+                continue
+        else:
+            yield i, None
+        # 跟踪多行基础/字面量字符串（""" 或 '''）
+        j = 0
+        n = len(line)
+        in_single = None
+        while j < n:
+            if ml_delim is not None:
+                if ml_delim == '"""' and line[j] == "\\":
+                    j += 2
+                    continue
+                if line.startswith(ml_delim, j):
+                    ml_delim = None
+                    j += 3
+                    continue
+                j += 1
+                continue
+            ch = line[j]
+            if in_single is not None:
+                if in_single == '"' and ch == "\\":
+                    j += 2
+                    continue
+                if ch == in_single:
+                    in_single = None
+                j += 1
+                continue
+            if ch == "#":
+                break
+            if line.startswith('"""', j):
+                ml_delim = '"""'
+                j += 3
+                continue
+            if line.startswith("'''", j):
+                ml_delim = "'''"
+                j += 3
+                continue
+            if ch in ('"', "'"):
+                in_single = ch
+            j += 1
+
+
 def _norm_section(inner):
     return str(inner).replace('"', "").replace("'", "").strip()
 
 
 def _section_segments(inner):
-    return [s.strip() for s in _norm_section(inner).split(".") if s.strip()]
+    s = str(inner or "").strip()
+    segs = []
+    buf = []
+    in_quote = None
+    escaped = False
+    for ch in s:
+        if in_quote:
+            if escaped:
+                buf.append(ch)
+                escaped = False
+            elif ch == "\\" and in_quote == '"':
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            else:
+                buf.append(ch)
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            continue
+        if ch == ".":
+            part = "".join(buf).strip()
+            if part:
+                segs.append(part)
+            buf = []
+            continue
+        buf.append(ch)
+    part = "".join(buf).strip()
+    if part:
+        segs.append(part)
+    return segs
 
 
 def _section_is_provider(inner, pid):
@@ -429,25 +623,25 @@ def _section_is_provider(inner, pid):
 
 
 def _provider_bounds(lines, pid):
+    headers = list(_iter_line_headers(lines))
     start = -1
-    for i, line in enumerate(lines):
-        m = SECTION_RE.match(line)
-        if m and _section_is_provider(m.group(1), pid):
+    for i, inner in headers:
+        if inner is not None and _section_is_provider(inner, pid):
             start = i
             break
     if start < 0:
         return None
     end = len(lines)
-    for j in range(start + 1, len(lines)):
-        if SECTION_RE.match(lines[j]):
+    for j, inner in headers[start + 1:]:
+        if inner is not None:
             end = j
             break
     return start, end
 
 
 def _top_bounds(lines):
-    for i, line in enumerate(lines):
-        if SECTION_RE.match(line):
+    for i, inner in _iter_line_headers(lines):
+        if inner is not None:
             return i
     return len(lines)
 
@@ -521,7 +715,7 @@ def append_provider_block(text, pid, name, base_url, api_key):
         t += nl
     if t.strip() and not t.endswith(nl + nl):
         t += nl
-    block = "\n".join([
+    block = nl.join([
         f"[model_providers.{pid}]",
         f"name = {json.dumps(name, ensure_ascii=False)}",
         f"base_url = {json.dumps(base_url, ensure_ascii=False)}",
@@ -537,10 +731,10 @@ def remove_provider_block(text, pid):
     lines = text.splitlines()
     out = []
     skipping = False
-    for line in lines:
-        m = SECTION_RE.match(line)
-        if m:
-            segs = _section_segments(m.group(1))
+    for i, inner in _iter_line_headers(lines):
+        line = lines[i]
+        if inner is not None:
+            segs = _section_segments(inner)
             skipping = len(segs) >= 2 and segs[0] == "model_providers" and segs[1] == pid
         if skipping:
             continue
@@ -610,7 +804,20 @@ def load_config_model():
     if not cp.exists():
         return cp, {}, None
     try:
-        text = read_text_keep(cp)
+        raw_bytes = cp.read_bytes()
+        if b"\x00" in raw_bytes:
+            nul_count = raw_bytes.count(b"\x00")
+            total = len(raw_bytes)
+            return (
+                cp,
+                {},
+                f"检测到 config.toml 损坏：包含 {nul_count}/{total} 个 NUL (0x00) 空字节（常见于 Windows 版 Codex / ChatGPT 更新或异常退出）。请点击下方「一键修复 config.toml」恢复。",
+            )
+        text = raw_bytes.decode("utf-8")
+        if text.startswith("\ufeff"):
+            text = text[1:]
+        if not text.strip():
+            return cp, {}, None
         data = tomllib.loads(text)
         if not isinstance(data, dict):
             return cp, {}, "config.toml 内容不是有效的表结构"
@@ -802,10 +1009,10 @@ def remove_desktop_reasoning_whitelist(text):
     out = []
     in_desktop = False
     pat = re.compile(r"^\s*\"?enabled-reasoning-efforts\"?\s*=")
-    for line in lines:
-        m = SECTION_RE.match(line)
-        if m:
-            in_desktop = _norm_section(m.group(1)) == "desktop"
+    for i, inner in _iter_line_headers(lines):
+        line = lines[i]
+        if inner is not None:
+            in_desktop = _section_segments(inner) == ["desktop"]
             out.append(line)
             continue
         if in_desktop and pat.match(line):
@@ -1208,6 +1415,9 @@ def clear_provider_key_in_codex(pid):
     if mode == "inline":
         text = read_text_keep(cp)
         new_text = remove_inline_token(text, pid)
+        ok, _, verr = _validate_toml_text(new_text)
+        if not ok:
+            raise RuntimeError(f"清除 Key 后生成的 config.toml 未通过校验，已放弃写入：{verr}")
         if new_text != text:
             backup_file(cp, "config.toml")
             atomic_write(cp, new_text)
@@ -1330,6 +1540,13 @@ def build_state():
                 catalog_warning = (f"当前模型「{model}」不在蚂蚁数科 MaaS 的可用模型列表里，调用会被平台拒绝。"
                                    f"请点该提供方的「更改默认模型」切换到平台支持的模型（如 deepseek-v4.1-flash-1214）。")
 
+    config_has_nul = False
+    if cfg_err and cp.exists():
+        try:
+            config_has_nul = b"\x00" in cp.read_bytes()
+        except Exception:
+            config_has_nul = False
+    valid_bak = find_latest_valid_config_backup() if cfg_err else None
     return {
         "appVersion": VERSION,
         "codexDir": str(codex_dir()),
@@ -1343,6 +1560,9 @@ def build_state():
         "backupDir": str(backup_dir()),
         "configExists": cp.exists(),
         "configError": cfg_err,
+        "configCorrupted": bool(cfg_err),
+        "configHasNul": config_has_nul,
+        "validBackupName": valid_bak.name if valid_bak else "",
         "catalogWarning": catalog_warning,
         "catalogModels": catalog_models,
         "modelSettings": model_settings,
@@ -1381,6 +1601,10 @@ def auto_heal():
             return
         new_text, catalog = apply_integration(text)
         new_text = ensure_reasoning_effort(new_text, catalog, str(cfg.get("model") or "").strip())
+        ok, _, verr = _validate_toml_text(new_text)
+        if not ok:
+            log(f"auto_heal skipped invalid toml: {verr}")
+            return
         if new_text != text:
             backup_file(cp, "config.toml")
             atomic_write(cp, new_text)
@@ -2008,13 +2232,47 @@ def api_import_to_codex_all(body):
     return _state_with_message(msg)
 
 
+def api_repair_config(body=None):
+    """修复损坏的 config.toml（例如 Windows 更新/异常退出导致的 NUL 空字节或语法损坏）。"""
+    body = body or {}
+    mode = str(body.get("mode") or "auto").strip().lower()
+    if mode not in ("auto", "backup", "reset"):
+        raise RuntimeError("不支持的修复模式")
+    cp = config_path()
+    corrupt_bak = backup_file(cp, "config.toml") if cp.exists() else None
+
+    if mode in ("auto", "backup"):
+        valid_bak = find_latest_valid_config_backup()
+        if valid_bak is not None:
+            restored_text = read_text_keep(valid_bak)
+            ok, _, verr = _validate_toml_text(restored_text)
+            if not ok:
+                raise RuntimeError(f"候选备份校验失败：{verr}")
+            atomic_write(cp, restored_text)
+            auto_heal()
+            lines = [
+                f"已从最近的有效备份恢复 config.toml：{valid_bak.name}",
+            ]
+            if corrupt_bak is not None:
+                lines.append(f"• 原损坏文件已保留在备份目录：{corrupt_bak.name}")
+            lines.append("请回到 Codex 弹窗点击「重试」，或完全退出并重新打开 Codex。")
+            return _state_with_message("\n".join(lines))
+        if mode == "backup":
+            raise RuntimeError("备份目录中未找到有效的 config.toml 历史备份，请选择「清空并重建干净配置」。")
+
+    atomic_write(cp, "")
+    lines = ["已隔离损坏的 config.toml 并重建干净配置。"]
+    if corrupt_bak is not None:
+        lines.append(f"• 原损坏文件已保留在备份目录：{corrupt_bak.name}")
+    lines.append("• Key 管理列表里已保存的 Key 仍然保留，之后可随时重新一键导入。")
+    lines.append("请回到 Codex 弹窗点击「重试」，或完全退出并重新打开 Codex。")
+    return _state_with_message("\n".join(lines))
+
+
 def api_restore_account(body=None):
     """把 Codex 恢复为账号登录状态：移除工具写入的第三方提供方、模型/模型参数覆盖、
     模型目录、桌面端档位设置与 auth.json 里的 API Key；保留 ChatGPT 登录令牌与 Key 库。"""
     cp, cfg, err = load_config_model()
-    if err:
-        raise RuntimeError("无法读取 config.toml：" + err)
-    text = read_text_keep(cp) if cp.exists() else ""
     vault = load_vault()
     providers = cfg.get("model_providers") if isinstance(cfg.get("model_providers"), dict) else {}
     managed = set((vault.get("keys") or {}).keys())
@@ -2023,24 +2281,31 @@ def api_restore_account(body=None):
             managed.add(pid)
 
     removed = []
-    if text.strip():
-        for pid in list(managed):
-            if pid in providers:
-                text = remove_provider_block(text, pid)
-                removed.append(pid)
-        for key in ("model", "model_provider", "model_reasoning_effort", "model_context_window",
-                    "model_auto_compact_token_limit", "model_catalog_json", "disable_response_storage"):
-            text = delete_top_level_key(text, key)
-        text = remove_desktop_reasoning_whitelist(text)
-        try:
-            if text.strip():
-                tomllib.loads(text)
-        except Exception as exc:
-            raise RuntimeError("恢复后的 config.toml 校验失败，已放弃：" + str(exc))
-        old = read_text_keep(cp)
-        if text != old:
+    if err:
+        # config.toml 已损坏（如 NUL 空字节）时，先隔离备份再重置为干净空配置，确保仍可恢复账号登录
+        if cp.exists():
             backup_file(cp, "config.toml")
-            atomic_write(cp, text)
+        atomic_write(cp, "")
+    else:
+        text = read_text_keep(cp) if cp.exists() else ""
+        if text.strip():
+            for pid in list(managed):
+                if pid in providers:
+                    text = remove_provider_block(text, pid)
+                    removed.append(pid)
+            for key in ("model", "model_provider", "model_reasoning_effort", "model_context_window",
+                        "model_auto_compact_token_limit", "model_catalog_json", "disable_response_storage"):
+                text = delete_top_level_key(text, key)
+            text = remove_desktop_reasoning_whitelist(text)
+            try:
+                if text.strip():
+                    tomllib.loads(text)
+            except Exception as exc:
+                raise RuntimeError("恢复后的 config.toml 校验失败，已放弃：" + str(exc))
+            old = read_text_keep(cp)
+            if text != old:
+                backup_file(cp, "config.toml")
+                atomic_write(cp, text)
 
     # 工具曾在 env 模式下写入的环境变量也一并清理
     for pid in removed:
@@ -2264,6 +2529,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/keys/insert-to-codex": api_insert_to_codex,
             "/api/import-to-codex": api_import_to_codex_all,
             "/api/restore-account": api_restore_account,
+            "/api/repair-config": api_repair_config,
             "/api/keys/add": api_add_key,
             "/api/keys/delete": api_delete_key,
             "/api/keys/import-current": api_import_current,
