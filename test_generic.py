@@ -114,6 +114,62 @@ try:
     vault = json.loads((DATA / "vault.json").read_text(encoding="utf-8"))
     assert set(vault["keys"].keys()) >= {"deepseek", "kimi"} and vault["active"] == {}
     print("[after restore config]\n" + "\n".join(cfg_text.splitlines()[:8]))
+    # 5) 模拟新版 Codex 的 config.toml（UTF-8 BOM + CRLF + [[array_of_tables]] + 带中括号路径表头）
+    modern_cfg = (
+        "\ufeff"
+        '[[skills.config]]\r\n'
+        'name = "demo-skill"\r\n'
+        'enabled = true\r\n\r\n'
+        '[projects."C:\\\\Users\\\\mo\\\\[work]"]\r\n'
+        'trust_level = "trusted"\r\n'
+    )
+    (CODEX / "config.toml").write_bytes(modern_cfg.encode("utf-8"))
+    st, d = call("/api/providers/add", {"id": "testprov", "name": "TestProv", "baseUrl": "https://api.example.com/v1",
+                                        "model": "deepseek-chat", "apiKey": "sk-dummy-testprov", "setDefault": True,
+                                        "models": ["deepseek-chat"]})
+    assert st == 200, d
+    raw_after = (CODEX / "config.toml").read_bytes()
+    assert not raw_after.startswith(b"\xef\xbb\xbf"), "BOM should be stripped on rewrite"
+    assert b"\r\n" in raw_after and b"\r\n" == b"\r\n"
+    text_after = raw_after.decode("utf-8")
+    assert "[[skills.config]]" in text_after and '[projects."C:\\\\Users\\\\mo\\\\[work]"]' in text_after
+    assert "\n" not in text_after.replace("\r\n", ""), "mixed line endings detected"
+    import tomllib
+    parsed_after = tomllib.loads(text_after)
+    assert parsed_after.get("model_provider") == "testprov"
+    assert parsed_after.get("skills", {}).get("config", [{}])[0].get("name") == "demo-skill"
+    print("[modern toml + BOM + CRLF] OK")
+
+    # 6) 模拟 Windows Codex 更新导致的 NUL (0x00) 空字节损坏（3123 字节）并用有效备份一键修复
+    (CODEX / "config.toml").write_bytes(b"\x00" * 3123)
+    st, d = call("/api/state")
+    assert st == 200, d
+    assert d["configCorrupted"] is True and d["configHasNul"] is True
+    assert "NUL" in (d["configError"] or "")
+    assert d["validBackupName"].endswith(".bak") and not d["validBackupName"].endswith(".corrupt.bak")
+    st, d = call("/api/repair-config", {"mode": "backup"})
+    assert st == 200, d
+    assert d["configError"] is None and d["configCorrupted"] is False
+    corrupt_baks = list((DATA / "backups").glob("config.toml-*.corrupt.bak"))
+    assert corrupt_baks, "corrupt config.toml should be preserved as .corrupt.bak"
+    print("[repair from backup] OK:", d.get("message", "").splitlines()[0])
+
+    # 7) 无有效备份时：损坏文件走 reset 重建，以及损坏状态下仍可“恢复账号登录”
+    for bak in (DATA / "backups").glob("config.toml-*.bak"):
+        bak.unlink()
+    (CODEX / "config.toml").write_bytes(b"\x00" * 3123)
+    st, d = call("/api/state")
+    assert st == 200 and d["configCorrupted"] is True and d["validBackupName"] == ""
+    st, d = call("/api/repair-config", {"mode": "reset"})
+    assert st == 200 and d["configError"] is None
+    assert (CODEX / "config.toml").read_text(encoding="utf-8") == ""
+    print("[repair reset] OK")
+
+    (CODEX / "config.toml").write_bytes(b"\x00" * 512)
+    st, d = call("/api/restore-account", {})
+    assert st == 200 and d["configError"] is None
+    print("[restore-account on corrupt config] OK")
+
     print("ALL GENERIC TESTS PASSED")
 finally:
     proc.terminate()
