@@ -3,7 +3,7 @@
 一个面向 Windows 的本地桌面工具（当前版本：`v2.5`），用于管理 Codex 的多组 API Key、切换 API 提供方，并为兼容 OpenAI Responses 协议的第三方 API 生成 Codex 模型目录。
 
 > 本项目是非官方社区工具，与 OpenAI、蚂蚁数科及其他 API 提供方没有隶属或背书关系。
-> 详细变更记录见 [更新日志（CHANGELOG.md）](https://www.google.com/search?q=CHANGELOG.md)。
+> 详细变更记录见 [更新日志（CHANGELOG.md）](CHANGELOG.md)。
 
 ## 功能
 
@@ -82,7 +82,7 @@ pyinstaller --clean --noconfirm CodexKeyManager-AntMaaS.spec
 python test_generic.py
 ```
 
-测试使用假 API Key 和临时目录，不会读取真实的 Codex 凭据，覆盖提供方管理、一键导入、恢复账号登录、新版 TOML 兼容（UTF-8 BOM / CRLF / `[[...]]` / 含中括号路径表头）以及 `config.toml` NUL 空字节损坏修复等场景。测试产生的 `testrun_generic/` 已被忽略。
+测试使用假 API Key 和临时目录，不会读取真实的 Codex 凭证，覆盖提供方管理、一键导入、恢复账号登录、新版 TOML 兼容（UTF-8 BOM / CRLF / `[[...]]` / 含中括号路径表头）以及 `config.toml` NUL 空字节损坏修复等场景。测试产生的 `testrun_generic/` 已被忽略。
 
 ## 安全说明
 
@@ -94,4 +94,4 @@ python test_generic.py
 
 ## 许可证
 
-本项目采用 GNU General Public License v3.0，仅限第 3 版（SPDX：`GPL-3.0-only`）。详见 [LICENSE](https://www.google.com/search?q=LICENSE)。
+本项目采用 GNU General Public License v3.0，仅限第 3 版（SPDX：`GPL-3.0-only`）。详见 [LICENSE](LICENSE)。
