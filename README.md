@@ -1,6 +1,6 @@
 # Codex Key Manager
 
-一个面向 Windows 的本地桌面工具（当前版本：`v2.5`），用于管理 Codex 的多组 API Key、切换 API 提供方，并为兼容 OpenAI Responses 协议的第三方 API 生成 Codex 模型目录。
+一个面向 Windows 的本地桌面工具（当前版本：`v2.5.1`），用于管理 Codex 的多组 API Key、切换 API 提供方，并为兼容 OpenAI Responses 协议的第三方 API 生成 Codex 模型目录。
 
 > 本项目是非官方社区工具，与 OpenAI、蚂蚁数科及其他 API 提供方没有隶属或背书关系。
 > 详细变更记录见 [更新日志（CHANGELOG.md）](CHANGELOG.md)。
