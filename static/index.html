@@ -922,7 +922,16 @@
 
     let html = renderDirBar(data);
     if(data.configError){
-      html += '<div class="banner error">' + ICONS.info + '<div><b>config.toml 无法解析：</b>' + escapeHtml(data.configError) + '</div></div>';
+      const repairBtns = data.validBackupName
+        ? '<button type="button" class="btn dark sm" data-act="repair-config" data-mode="backup">一键从最新有效备份修复</button>' +
+          '<button type="button" class="btn ghost sm" data-act="repair-config" data-mode="reset">清空并重建干净配置</button>'
+        : '<button type="button" class="btn dark sm" data-act="repair-config" data-mode="reset">一键隔离损坏文件并重建配置</button>';
+      const bakHint = data.validBackupName
+        ? '<div style="margin-top:4px;font-size:12px;opacity:.9">已检测到最近一份有效历史备份：<code>' + escapeHtml(data.validBackupName) + '</code>（修复前会自动保留当前损坏文件）。</div>'
+        : '<div style="margin-top:4px;font-size:12px;opacity:.9">未检测到可用的历史备份，重建时会把原损坏文件保留到备份目录，已保存的 Key 不会丢失。</div>';
+      html += '<div class="banner error">' + ICONS.info +
+        '<div><b>config.toml 无法解析：</b>' + escapeHtml(data.configError) + bakHint +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + repairBtns + '</div></div></div>';
     }
     if(data.catalogWarning){
       html += '<div class="banner warn">' + ICONS.info + '<div>' + escapeHtml(data.catalogWarning) + '</div></div>';
@@ -1346,6 +1355,14 @@
     if(!confirm('确定把 Codex 恢复到账号登录状态吗？\n\n• 移除工具写入的第三方 API 提供方与 Key 配置\n• 清除 model / model_provider / 推理强度 / 上下文等覆盖项与模型目录\n• 移除 auth.json 里的 OPENAI_API_KEY（保留 ChatGPT 账号登录令牌）\n• 清除桌面端推理档位设置\n\nKey 管理列表里的 Key 会保留，可随时重新一键导入。恢复后请完全退出并重新打开 Codex。')) return;
     applyResult(postJSON('/api/restore-account', {}));
   }
+  function onRepairConfig(mode){
+    if(ui.busy) return;
+    const tip = mode === 'backup'
+      ? '将从最近一份通过校验的历史备份恢复 config.toml，原损坏文件会保留在备份目录。确定继续吗？'
+      : '将隔离当前损坏的 config.toml 到备份目录，并重建一份干净的空配置（已保存的 Key 不会丢失）。确定继续吗？';
+    if(!confirm(tip)) return;
+    applyResult(postJSON('/api/repair-config', {mode: mode || 'auto'}));
+  }
 
   async function onFetchProviderModels(pid){
     const cur = ui.providerModels[pid];
@@ -1665,6 +1682,7 @@
     if(act === 'import-all'){ onImportAll(pid); return; }
     if(act === 'import-key'){ onImportAll(pid, kid); return; }
     if(act === 'restore-account'){ onRestoreAccount(); return; }
+    if(act === 'repair-config'){ onRepairConfig(btn.getAttribute('data-mode') || 'auto'); return; }
     if(act === 'clear-provider-key'){ onClearProviderKey(pid); return; }
     if(act === 'set-default-provider'){ openModelModal(pid, 'set-default'); return; }
     if(act === 'change-model'){ openModelModal(pid, 'change-model'); return; }
