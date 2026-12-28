@@ -1,6 +1,6 @@
 # Codex Key Manager
 
-一个面向 Windows 的本地桌面工具（当前版本：`v2.5.1`），用于管理 Codex 的多组 API Key、切换 API 提供方，并为兼容 OpenAI Responses 协议的第三方 API 生成 Codex 模型目录。
+一个面向 Windows 的本地桌面工具（当前版本：`v2.5.2`），用于管理 Codex 的多组 API Key、切换 API 提供方，并为兼容 OpenAI Responses 协议的第三方 API 生成 Codex 模型目录。
 
 > 本项目是非官方社区工具，与 OpenAI、蚂蚁数科及其他 API 提供方没有隶属或背书关系。
 > 详细变更记录见 [更新日志（CHANGELOG.md）](CHANGELOG.md)。
@@ -14,6 +14,7 @@
 - 自动备份配置，并支持一键恢复为 ChatGPT 账号登录状态
 - **损坏配置自动检测与一键修复**：识别 Windows 版 Codex / ChatGPT 更新或异常退出导致的 `config.toml` 空字节（NUL）或 TOML 语法损坏，支持一键从最近有效历史备份恢复或隔离损坏文件重建干净配置；损坏状态下仍可恢复账号登录
 - **更稳妥的配置写入与新版 TOML 兼容**：写入前拒绝空字节并执行 `fsync` 刷盘与 `tomllib` 校验；兼容 `[[...]]` 数组表头、含中括号的引号路径表头、UTF-8 BOM 与统一换行符
+- **兼容新版 Codex（0.180+）**：模型目录为空时自动移除 `model_catalog_json`，避免空目录导致 Codex 拒绝启动；桌面端推理档位写入新版 `.codex-global-state.sqlite`，并兼容旧版 `.codex-global-state.json`
 - 本地运行，不提供云端账号、遥测或远程 Key 存储
 
 ## 快速开始
@@ -82,7 +83,7 @@ pyinstaller --clean --noconfirm CodexKeyManager-AntMaaS.spec
 python test_generic.py
 ```
 
-测试使用假 API Key 和临时目录，不会读取真实的 Codex 凭证，覆盖提供方管理、一键导入、恢复账号登录、新版 TOML 兼容（UTF-8 BOM / CRLF / `[[...]]` / 含中括号路径表头）以及 `config.toml` NUL 空字节损坏修复等场景。测试产生的 `testrun_generic/` 已被忽略。
+测试使用假 API Key 和临时目录，不会读取真实的 Codex 凭证，覆盖提供方管理、一键导入、恢复账号登录、新版 TOML 兼容（UTF-8 BOM / CRLF / `[[...]]` / 含中括号路径表头）、`config.toml` NUL 空字节损坏修复、空模型目录保护以及 SQLite 推理档位 atom 读写与清理等场景。测试产生的 `testrun_generic/` 已被忽略。
 
 ## 安全说明
 

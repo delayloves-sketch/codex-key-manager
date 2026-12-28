@@ -7,12 +7,12 @@ Codex Key 管理器 · 蚂蚁数科 MaaS 支持版
 针对蚂蚁数科 MaaS 做了完整适配：
   * 自动把平台模型元数据写入 Codex 的 models 目录（model_catalog_json），
     让 Codex 认识 deepseek-v4.1-flash-1214 等第三方模型，不再回退默认元数据；
-  * 自动配置 Codex 桌面端推理强度白名单（.codex-global-state.json 里的
-    electron-persisted-atom-state.enabled-reasoning-efforts）；
+  * 自动配置 Codex 桌面端推理强度白名单（新版桌面端写入 .codex-global-state.sqlite
+    的 atom，旧版回退 .codex-global-state.json 的 electron-persisted-atom-state）；
   * 添加/切换模型前会向平台校验模型是否可用，避免 Key 写进去了却报 403。
 
 用法:
-    python app.py                 # 独立桌面窗口启动（默认 http://127.0.0.1:8766）
+    python app.py                 # 独立桌面窗口启动（默认 http://127.0.0.1:8777）
     python app.py --no-browser    # 只启动本地服务
     python app.py --port 9000
 """
@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = "CodexKeyManager"
-VERSION = "2.5.1"
+VERSION = "2.5.2"
 PUBLIC_DATA_APP_NAME = "CodexKeyManager-Public"
 
 SECTION_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
@@ -879,8 +879,8 @@ def make_custom_entry(slug, display_name, ctx, max_ctx, levels, default_level, d
     if tpl is None and load_bundled_models():
         tpl = load_bundled_models()[0]
     e = copy.deepcopy(tpl) if isinstance(tpl, dict) else {}
- # 公开版 bundled_models.json 为空占位文件时，补齐 Codex 严格反序列化所需的必填字段，
- # 避免启动报 missing field `shell_type` 等校验错误；若用户自备模板则优先保留模板值。
+    # 公开版 bundled_models.json 为空占位文件时，补齐 Codex 严格反序列化所需的必填字段，
+    # 避免启动报 missing field `shell_type` 等校验错误；若用户自备模板则优先保留模板值。
     for k, v in (
         ("base_instructions", "You are a coding assistant."),
         ("shell_type", "shell_command"),
@@ -890,7 +890,7 @@ def make_custom_entry(slug, display_name, ctx, max_ctx, levels, default_level, d
         ("truncation_policy", {"mode": "bytes", "limit": 10000}),
         ("experimental_supported_tools", []),
     ):
-    e.setdefault(k, copy.deepcopy(v))
+        e.setdefault(k, copy.deepcopy(v))
     e.update({
         "slug": slug,
         "display_name": display_name or slug,
@@ -1034,20 +1034,128 @@ def remove_desktop_reasoning_whitelist(text):
 
 
 def apply_integration(text):
-    """写入模型目录路径并清理 Codex 已不认识的旧配置项。"""
+    """写入模型目录路径并清理 Codex 已不认识的旧配置项。
+
+    Codex 0.180 起要求 model_catalog_json 至少包含一条模型，否则启动直接报
+    "model_catalog_json ... must contain at least one model"。当目录为空（公开版
+    bundled_models.json 是空占位，且当前配置里没有第三方/蚂蚁提供方）时，移除
+    model_catalog_json，让 Codex 回退到内置模型目录。"""
     cfg = tomllib.loads(text)
     catalog = build_catalog(cfg)
-    cpath = write_catalog(catalog)
-    text = set_top_level_value(text, "model_catalog_json", str(cpath))
     text = delete_top_level_key(text, "disable_response_storage")
     text = remove_desktop_reasoning_whitelist(text)
+    if catalog.get("models"):
+        cpath = write_catalog(catalog)
+        text = set_top_level_value(text, "model_catalog_json", str(cpath))
+    else:
+        try:
+            write_catalog(catalog)
+        except Exception as exc:
+            log(f"write empty catalog: {exc}")
+        if "model_catalog_json" in cfg:
+            text = delete_top_level_key(text, "model_catalog_json")
     return text, catalog
 
 
 # ----------------------------------------------------------------------------
 # Codex 桌面端界面设置：推理强度白名单
 # ----------------------------------------------------------------------------
+def global_state_sqlite_path():
+    return codex_dir() / ".codex-global-state.sqlite"
+
+
+def _sqlite_read_atom(key):
+    """读取新版 Codex 桌面端（SQLite global state，scope=atom）中的 atom 值。"""
+    import sqlite3
+    p = global_state_sqlite_path()
+    if not p.exists():
+        return None
+    try:
+        con = sqlite3.connect(str(p), timeout=3, isolation_level=None)
+        try:
+            con.execute("PRAGMA busy_timeout = 3000")
+            row = con.execute("SELECT value FROM settings WHERE scope = 'atom' AND key = ?", (key,)).fetchone()
+        finally:
+            con.close()
+        if row and row[0] is not None:
+            return json.loads(row[0])
+    except Exception as exc:
+        log(f"_sqlite_read_atom({key}): {exc}")
+    return None
+
+
+def _sqlite_write_atoms(values):
+    """写入新版 Codex 桌面端 SQLite global state 的 atom（scope=atom）。
+    新版桌面端（如 OpenAI.Codex 26.1218+）已不再读取 .codex-global-state.json。
+    文件不存在（旧版桌面端）时返回 False，由调用方继续写 JSON。"""
+    import sqlite3
+    p = global_state_sqlite_path()
+    if not p.exists():
+        return False
+    try:
+        con = sqlite3.connect(str(p), timeout=3, isolation_level=None)
+        try:
+            con.execute("PRAGMA busy_timeout = 3000")
+            con.execute("CREATE TABLE IF NOT EXISTS settings (scope TEXT NOT NULL, key TEXT NOT NULL, "
+                        "value TEXT NOT NULL, PRIMARY KEY (scope, key)) WITHOUT ROWID")
+            con.execute("BEGIN IMMEDIATE")
+            for key, value in values.items():
+                con.execute(
+                    "INSERT INTO settings (scope, key, value) VALUES ('atom', ?, ?) "
+                    "ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value "
+                    "WHERE settings.value IS NOT excluded.value",
+                    (key, json.dumps(value, ensure_ascii=False, separators=(",", ":"))))
+            con.execute("COMMIT")
+            return True
+        except Exception:
+            try:
+                con.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+        finally:
+            con.close()
+    except Exception as exc:
+        log(f"_sqlite_write_atoms: {exc}")
+        return False
+
+
+def _sqlite_delete_atoms(keys):
+    """从 SQLite global state 中删除指定 atom（scope=atom 与 electron-owner-atoms:*）。"""
+    import sqlite3
+    p = global_state_sqlite_path()
+    if not p.exists():
+        return False
+    try:
+        con = sqlite3.connect(str(p), timeout=3, isolation_level=None)
+        try:
+            con.execute("PRAGMA busy_timeout = 3000")
+            con.execute("BEGIN IMMEDIATE")
+            before = con.total_changes
+            for key in keys:
+                con.execute("DELETE FROM settings WHERE scope = 'atom' AND key = ?", (key,))
+                con.execute("DELETE FROM settings WHERE scope LIKE 'electron-owner-atoms:%' AND key = ?", (key,))
+            changed = con.total_changes > before
+            con.execute("COMMIT")
+            return changed
+        except Exception:
+            try:
+                con.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+        finally:
+            con.close()
+    except Exception as exc:
+        log(f"_sqlite_delete_atoms: {exc}")
+        return False
+
+
 def desktop_whitelist_from_state():
+    val = _sqlite_read_atom("enabled-reasoning-efforts")
+    if isinstance(val, list):
+        out = [str(x).strip() for x in val if isinstance(x, str) and x.strip()]
+        return out
     p = global_state_path()
     try:
         if not p.exists():
@@ -1069,6 +1177,15 @@ def write_desktop_whitelist(levels):
     ordered += [e for e in levels if e not in ordered]
     if not ordered:
         return False
+    changed = False
+    sql_values = {"enabled-reasoning-efforts": ordered}
+    if "ultra" in ordered:
+        sql_values["show-ultra-in-model-picker-slider"] = True
+    # 新版桌面端：写入 SQLite global state（scope=atom）
+    if _sqlite_read_atom("enabled-reasoning-efforts") != ordered:
+        if _sqlite_write_atoms(sql_values):
+            changed = True
+    # 旧版桌面端：继续写 .codex-global-state.json
     p = global_state_path()
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -1084,18 +1201,17 @@ def write_desktop_whitelist(levels):
         atoms = data.get("electron-persisted-atom-state")
         if not isinstance(atoms, dict):
             atoms = {}
-        if atoms.get("enabled-reasoning-efforts") == ordered:
-            return False
-        atoms["enabled-reasoning-efforts"] = ordered
-        if "ultra" in ordered:
-            atoms["show-ultra-in-model-picker-slider"] = True
-        data["electron-persisted-atom-state"] = atoms
-        backup_file(p, ".codex-global-state.json")
-        atomic_write(p, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-        return True
+        if atoms.get("enabled-reasoning-efforts") != ordered:
+            atoms["enabled-reasoning-efforts"] = ordered
+            if "ultra" in ordered:
+                atoms["show-ultra-in-model-picker-slider"] = True
+            data["electron-persisted-atom-state"] = atoms
+            backup_file(p, ".codex-global-state.json")
+            atomic_write(p, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+            changed = True
     except Exception as exc:
         log(f"write_desktop_whitelist: {exc}")
-        return False
+    return changed
 
 
 def supported_levels_from_catalog(catalog, model):
@@ -1863,6 +1979,9 @@ def api_delete_provider(body):
         raise RuntimeError("这是 Codex 当前默认提供方，请先把其他提供方设为默认后再删除")
     text = read_text_keep(cp)
     new_text = remove_provider_block(text, pid)
+    # 删除提供方后重新生成模型目录；若目录为空则一并移除 model_catalog_json，
+    # 避免 Codex 0.180+ 因空模型目录拒绝启动。
+    new_text, _catalog = apply_integration(new_text)
     try:
         tomllib.loads(new_text)
     except Exception as exc:
@@ -2286,38 +2405,57 @@ def api_restore_account(body=None):
     模型目录、桌面端档位设置与 auth.json 里的 API Key；保留 ChatGPT 登录令牌与 Key 库。"""
     cp, cfg, err = load_config_model()
     vault = load_vault()
-    providers = cfg.get("model_providers") if isinstance(cfg.get("model_providers"), dict) else {}
+
+    if err:
+        # config.toml 已损坏（如 NUL 空字节）：先隔离备份；有有效历史备份时优先从中恢复，
+        # 避免直接清空导致 plugins / mcp_servers 等其它配置丢失。
+        if cp.exists():
+            backup_file(cp, "config.toml")
+        restored = ""
+        valid_bak = find_latest_valid_config_backup()
+        if valid_bak is not None:
+            try:
+                cand = read_text_keep(valid_bak)
+                ok, _, _ = _validate_toml_text(cand)
+                if ok:
+                    restored = cand
+            except Exception:
+                restored = ""
+        atomic_write(cp, restored)
+
+    text = read_text_keep(cp) if cp.exists() else ""
+    providers = {}
+    if text.strip():
+        try:
+            parsed = tomllib.loads(text)
+            if isinstance(parsed.get("model_providers"), dict):
+                providers = parsed["model_providers"]
+        except Exception:
+            providers = {}
     managed = set((vault.get("keys") or {}).keys())
     for pid, p in providers.items():
         if isinstance(p, dict) and (INLINE_FIELD in p or is_ant_base(p.get("base_url", ""))):
             managed.add(pid)
 
     removed = []
-    if err:
-        # config.toml 已损坏（如 NUL 空字节）时，先隔离备份再重置为干净空配置，确保仍可恢复账号登录
-        if cp.exists():
+    if text.strip():
+        for pid in list(managed):
+            if pid in providers:
+                text = remove_provider_block(text, pid)
+                removed.append(pid)
+        for key in ("model", "model_provider", "model_reasoning_effort", "model_context_window",
+                    "model_auto_compact_token_limit", "model_catalog_json", "disable_response_storage"):
+            text = delete_top_level_key(text, key)
+        text = remove_desktop_reasoning_whitelist(text)
+        try:
+            if text.strip():
+                tomllib.loads(text)
+        except Exception as exc:
+            raise RuntimeError("恢复后的 config.toml 校验失败，已放弃：" + str(exc))
+        old = read_text_keep(cp)
+        if text != old:
             backup_file(cp, "config.toml")
-        atomic_write(cp, "")
-    else:
-        text = read_text_keep(cp) if cp.exists() else ""
-        if text.strip():
-            for pid in list(managed):
-                if pid in providers:
-                    text = remove_provider_block(text, pid)
-                    removed.append(pid)
-            for key in ("model", "model_provider", "model_reasoning_effort", "model_context_window",
-                        "model_auto_compact_token_limit", "model_catalog_json", "disable_response_storage"):
-                text = delete_top_level_key(text, key)
-            text = remove_desktop_reasoning_whitelist(text)
-            try:
-                if text.strip():
-                    tomllib.loads(text)
-            except Exception as exc:
-                raise RuntimeError("恢复后的 config.toml 校验失败，已放弃：" + str(exc))
-            old = read_text_keep(cp)
-            if text != old:
-                backup_file(cp, "config.toml")
-                atomic_write(cp, text)
+            atomic_write(cp, text)
 
     # 工具曾在 env 模式下写入的环境变量也一并清理
     for pid in removed:
@@ -2353,8 +2491,10 @@ def api_restore_account(body=None):
         else:
             auth_msg = "auth.json 中没有 API Key。"
 
-    # 桌面端推理档位设置恢复默认
+    # 桌面端推理档位设置恢复默认（新版桌面端 SQLite + 旧版 JSON 都清理）
     atom_msg = ""
+    if _sqlite_delete_atoms(["enabled-reasoning-efforts", "show-ultra-in-model-picker-slider"]):
+        atom_msg = "已清除工具写入的桌面端推理档位设置。"
     gp = global_state_path()
     if gp.exists():
         try:

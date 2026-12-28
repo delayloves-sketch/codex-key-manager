@@ -2,6 +2,21 @@
 
 本文件记录 Codex Key Manager 的主要版本变更。
 
+## [2.5.2] - 2026-12-28
+
+### 修复
+- **空模型目录导致 Codex 拒绝启动**：`apply_integration()` 在模型目录为空时移除 `model_catalog_json`（不再指向空目录），避免 Codex 0.180+ 启动报 `model_catalog_json ... must contain at least one model`；`api_delete_provider()` 删除提供方后同步重新生成目录并清理该键。
+- **桌面端推理档位设置写入新版 SQLite 状态**：桌面端 26.1218+ 已把 global state 迁到 `.codex-global-state.sqlite`（`settings` 表 `scope=atom`）。`write_desktop_whitelist()` 与 `desktop_whitelist_from_state()` 改为读写 SQLite，并保留 `.codex-global-state.json` 兼容；恢复账号登录时同时清理 SQLite 与 JSON 中的档位 atom。
+- **损坏态恢复账号登录优先保留其它配置**：`config.toml` 损坏时先隔离损坏文件，有有效历史备份则优先从中恢复，再移除第三方提供方与模型覆盖项（保留 `plugins`、`mcp_servers`、`marketplaces`、`desktop` 等）；无有效备份时才重建空配置。
+
+### 新增
+- 回归测试：空模型目录保护、删除最后一个提供方后配置仍合法、SQLite atom 档位写入/读取/清理。
+
+## [2.5.1] - 2026-12-27
+
+### 修复
+- 补齐 `model_catalog.json` 缺少 `shell_type` 等必填字段导致 Codex 启动被拒绝的问题（公开版 `bundled_models.json` 为空占位时使用内置默认值）。
+
 ## [2.5] - 2026-12-27
 
 ### 新增
